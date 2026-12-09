@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crypto Coin Tool</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><h1>自选行情</h1><span class="muted">模拟行情</span></header>
+    <section class="quote" aria-label="最新报价" aria-live="polite">
+      <strong id="symbol">—</strong>
+      <div class="numbers"><strong id="price">—</strong><span id="change">—</span></div>
+    </section>
+    <button id="next" type="button">下一笔模拟报价</button>
+    <p id="error" role="alert"></p>
+  </main>
+</body>
+</html>
