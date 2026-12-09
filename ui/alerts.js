@@ -143,7 +143,6 @@
     if (!dialog.open) dialog.showModal();
     try { await refreshRules(); } catch (failure) { error.textContent = String(failure); }
   });
-  document.querySelector('#close-rules').addEventListener('click', () => dialog.close());
   cancel.addEventListener('click', resetForm);
   form.addEventListener('input', () => {
     if (pendingEnable) resetForm();
@@ -191,7 +190,6 @@
     historyDialog.showModal();
     refreshHistory();
   });
-  document.querySelector('#close-history').addEventListener('click', () => historyDialog.close());
   document.addEventListener('visibilitychange', refreshOpenDialogs);
   window.__TAURI__.event.listen('alerts-changed', refreshOpenDialogs)
     .catch((failure) => { error.textContent = String(failure); });

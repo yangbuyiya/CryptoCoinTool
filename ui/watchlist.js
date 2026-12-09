@@ -1,170 +1,233 @@
 (() => {
   const { invoke } = window.__TAURI__.core;
-  const search = document.querySelector('#market-search');
-  const results = document.querySelector('#search-results');
   const list = document.querySelector('#watchlist');
   const empty = document.querySelector('#watchlist-empty');
   const error = document.querySelector('#watchlist-error');
+  const searchDialog = document.querySelector('#search-dialog');
+  const search = document.querySelector('#market-search');
+  const results = document.querySelector('#search-results');
+  const searchStatus = document.querySelector('#search-status');
+  const searchError = document.querySelector('#search-error');
+  const pairDialog = document.querySelector('#pair-dialog');
+  const pairError = document.querySelector('#pair-error');
+  const moveUp = document.querySelector('#move-up');
+  const moveDown = document.querySelector('#move-down');
   const removeDialog = document.querySelector('#remove-dialog');
   const removeMessage = document.querySelector('#remove-message');
   const removeError = document.querySelector('#remove-error');
   const confirmRemove = document.querySelector('#confirm-remove');
-  let pendingRemoval;
   let searchVersion = 0;
   let searchTimer;
+  let matches = [];
   let saving = false;
+  let selectedPair;
+  let pendingRemoval;
   let watchlist = [];
   let quotes = new Map();
 
   const name = (pair) => `${pair.base}/${pair.quote}`;
 
-  function button(label, action, title = label) {
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.textContent = label;
-    node.setAttribute('aria-label', title);
-    node.addEventListener('click', action);
-    return node;
+  function showPair(pair) {
+    selectedPair = pair;
+    const index = watchlist.findIndex((item) => item.symbol === pair.symbol);
+    document.querySelector('#pair-heading').textContent = name(pair);
+    moveUp.disabled = index === 0;
+    moveDown.disabled = index === watchlist.length - 1;
+    pairError.textContent = '';
+    pairDialog.showModal();
   }
 
-  async function edit(change) {
-    if (saving) return;
-    saving = true;
-    error.textContent = '';
-    try {
-      render(await invoke('edit_watchlist', { edit: change }));
-      if (change.type === 'add') {
-        search.value = '';
-        searchVersion += 1;
-        results.replaceChildren();
-        search.focus();
+  function quoteRow(pair) {
+    const item = document.createElement('li');
+    item.dataset.symbol = pair.symbol;
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'quote-grid quote-row';
+    row.title = `管理 ${name(pair)}`;
+    row.setAttribute('aria-haspopup', 'dialog');
+    row.addEventListener('click', () => showPair(pair));
+    const symbol = document.createElement('span');
+    symbol.className = 'symbol-cell';
+    const ticker = document.createElement('strong');
+    ticker.className = 'ticker';
+    ticker.textContent = pair.base;
+    const age = document.createElement('span');
+    age.className = 'quote-age';
+    age.textContent = '已过期';
+    symbol.append(ticker, age);
+    const price = document.createElement('strong');
+    price.className = 'quote-price';
+    const change = document.createElement('span');
+    change.className = 'quote-notice';
+    row.append(symbol, price, change);
+    item.append(row);
+    return item;
+  }
+
+  function displayQuotes() {
+    for (const item of list.children) {
+      const quote = quotes.get(item.dataset.symbol);
+      const row = item.firstElementChild;
+      const waiting = !quote?.price;
+      const stale = Boolean(quote?.stale);
+      const change = item.querySelector('.quote-notice');
+      item.querySelector('.quote-price').textContent = quote?.price ?? '—';
+      item.querySelector('.quote-age').hidden = !stale;
+      row.dataset.stale = String(stale);
+      change.textContent = waiting ? '等待报价' : quote.change ?? '—';
+      let tone = 'neutral';
+      if (!stale && quote?.change && parseFloat(quote.change) !== 0) {
+        tone = quote.negative ? 'down' : 'up';
       }
-      return true;
-    } catch (failure) {
-      error.textContent = String(failure);
-    } finally {
-      saving = false;
-    }
-  }
-
-  async function askToRemove(pair) {
-    const selection = { pair };
-    pendingRemoval = selection;
-    removeMessage.textContent = '正在读取提醒配置…';
-    removeError.textContent = '';
-    confirmRemove.disabled = true;
-    removeDialog.showModal();
-    try {
-      const rules = await invoke('list_rules', { symbol: pair.symbol });
-      if (pendingRemoval !== selection) return;
-      const count = rules.length;
-      removeMessage.textContent = count
-        ? `移出 ${name(pair)} 后将暂停它的 ${count} 条提醒。提醒配置和记录会保留。`
-        : `${name(pair)} 当前有 0 条提醒，确认移出自选？`;
-      confirmRemove.disabled = false;
-    } catch (failure) {
-      if (pendingRemoval === selection) removeError.textContent = String(failure);
+      change.dataset.tone = tone;
+      const base = item.querySelector('.ticker').textContent;
+      const summary = waiting ? '等待报价' : `${quote.price} USDT，24 小时涨跌 ${quote.change ?? '暂无'}`;
+      row.setAttribute('aria-label', `${base}，${summary}${stale ? '，已过期' : ''}，管理交易对`);
     }
   }
 
   function render(pairs) {
     watchlist = pairs;
     empty.hidden = pairs.length > 0;
-    list.replaceChildren(...pairs.map((pair, index) => {
-      const row = document.createElement('li');
-      row.dataset.symbol = pair.symbol;
-      const label = document.createElement('strong');
-      label.textContent = name(pair);
-      const actions = document.createElement('div');
-      actions.className = 'row-actions';
-      const move = (up) => edit({ type: 'move', symbol: pair.symbol, up });
-      const up = button('↑', () => move(true), `上移 ${name(pair)}`);
-      const down = button('↓', () => move(false), `下移 ${name(pair)}`);
-      up.disabled = index === 0;
-      down.disabled = index === pairs.length - 1;
-      const alerts = button('提醒', () => window.dispatchEvent(new CustomEvent('edit-alerts', { detail: pair })), `${name(pair)} 价格提醒`);
-      actions.append(up, down, alerts, button('移除', () => askToRemove(pair), `移除 ${name(pair)}`));
-      const numbers = document.createElement('div');
-      numbers.className = 'numbers';
-      const price = document.createElement('strong');
-      price.className = 'quote-price';
-      const notice = document.createElement('span');
-      notice.className = 'quote-notice';
-      numbers.append(price, notice);
-      row.append(label, numbers, actions);
-      return row;
-    }));
+    document.querySelector('#quote-scroll').hidden = !pairs.length;
+    list.replaceChildren(...pairs.map(quoteRow));
     displayQuotes();
+    if (matches.length) results.replaceChildren(...matches.map(searchResult));
   }
 
-  function displayQuotes() {
-    for (const row of list.children) {
-      const quote = quotes.get(row.dataset.symbol);
-      const numbers = row.querySelector('.numbers');
-      const notice = row.querySelector('.quote-notice');
-      row.querySelector('.quote-price').textContent = quote?.price ?? '—';
-      numbers.dataset.stale = String(Boolean(quote?.stale));
-      numbers.dataset.waiting = String(!quote?.price);
-      notice.dataset.negative = String(Boolean(quote?.negative));
-      notice.textContent = quote?.price
-        ? [quote.change ?? '—', quote.stale ? '已过期' : ''].filter(Boolean).join(' · ')
-        : '等待报价';
+  async function edit(change, errorOutput) {
+    if (saving) return false;
+    saving = true;
+    errorOutput.textContent = '';
+    try {
+      render(await invoke('edit_watchlist', { edit: change }));
+      return true;
+    } catch (failure) {
+      errorOutput.textContent = String(failure);
+      return false;
+    } finally {
+      saving = false;
     }
   }
 
-  function setQuotes(rows) {
-    quotes = new Map(rows.map((row) => [row.symbol, row]));
-    displayQuotes();
+  function focusRow(index) {
+    const row = list.children[Math.min(index, list.children.length - 1)];
+    (row?.firstElementChild ?? document.querySelector('#add-first')).focus();
   }
 
-  search.addEventListener('input', () => {
-    const version = ++searchVersion;
-    const query = search.value.trim();
+  async function moveSelected(up) {
+    const { symbol } = selectedPair;
+    if (await edit({ type: 'move', symbol, up }, pairError) && pairDialog.open && selectedPair.symbol === symbol) {
+      pairDialog.close();
+      focusRow(watchlist.findIndex((pair) => pair.symbol === symbol));
+    }
+  }
+
+  moveUp.addEventListener('click', () => moveSelected(true));
+  moveDown.addEventListener('click', () => moveSelected(false));
+  document.querySelector('#open-rules').addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('edit-alerts', { detail: selectedPair }));
+  });
+  document.querySelector('#remove-pair').addEventListener('click', async () => {
+    const pair = selectedPair;
+    pendingRemoval = pair;
+    removeMessage.textContent = '正在读取提醒配置…';
+    removeError.textContent = '';
+    confirmRemove.disabled = true;
+    removeDialog.showModal();
+    try {
+      const rules = await invoke('list_rules', { symbol: pair.symbol });
+      if (!removeDialog.open || pendingRemoval !== pair) return;
+      removeMessage.textContent = rules.length
+        ? `移出 ${name(pair)} 后将暂停它的 ${rules.length} 条提醒。提醒配置和记录会保留。`
+        : `${name(pair)} 当前有 0 条提醒，确认移出自选？`;
+      confirmRemove.disabled = false;
+    } catch (failure) {
+      if (pendingRemoval === pair) removeError.textContent = String(failure);
+    }
+  });
+  confirmRemove.addEventListener('click', async () => {
+    const pair = pendingRemoval;
+    if (!pair) return;
+    const index = watchlist.findIndex((item) => item.symbol === pair.symbol);
+    confirmRemove.disabled = true;
+    if (await edit({ type: 'remove', symbol: pair.symbol }, removeError)) {
+      if (removeDialog.open && pendingRemoval === pair) removeDialog.close();
+      if (pairDialog.open && selectedPair === pair) pairDialog.close();
+      if (!document.querySelector('dialog[open]')) focusRow(index);
+    } else {
+      confirmRemove.disabled = false;
+    }
+  });
+  removeDialog.addEventListener('close', () => { if (!removeDialog.open) pendingRemoval = undefined; });
+
+  function resetSearch() {
     clearTimeout(searchTimer);
+    searchVersion += 1;
+    searchStatus.textContent = '';
+    searchError.textContent = '';
+    matches = [];
     results.replaceChildren();
+  }
+  function openSearch() {
+    resetSearch();
+    search.value = '';
+    searchDialog.showModal();
+    search.focus();
+  }
+  document.querySelector('#open-search').addEventListener('click', openSearch);
+  document.querySelector('#add-first').addEventListener('click', openSearch);
+  searchDialog.addEventListener('close', () => {
+    if (searchDialog.open) return;
+    resetSearch();
+    if (document.activeElement === document.body && list.children.length) focusRow(0);
+  });
+
+  function searchResult(pair) {
+    const item = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = name(pair);
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.disabled = watchlist.some((current) => current.symbol === pair.symbol);
+    add.textContent = add.disabled ? '已添加' : '添加';
+    add.setAttribute('aria-label', `${add.textContent} ${name(pair)}`);
+    add.addEventListener('click', async () => {
+      const version = searchVersion;
+      if (await edit({ type: 'add', symbol: pair.symbol }, searchError) && searchDialog.open && version === searchVersion) {
+        search.focus();
+        search.select();
+      }
+    });
+    item.append(label, add);
+    return item;
+  }
+  search.addEventListener('input', () => {
+    resetSearch();
+    const version = searchVersion;
+    const query = search.value.trim();
     if (!query) return;
+    searchStatus.textContent = '正在搜索…';
     searchTimer = setTimeout(async () => {
       try {
         const pairs = await invoke('search_pairs', { query });
         if (version !== searchVersion) return;
-        results.replaceChildren(...pairs.map((pair) => {
-          const row = document.createElement('li');
-          const label = document.createElement('span');
-          label.textContent = name(pair);
-          const added = watchlist.some((item) => item.symbol === pair.symbol);
-          const add = button(added ? '已添加' : '添加', () => edit({ type: 'add', symbol: pair.symbol }), `添加 ${name(pair)}`);
-          add.disabled = added;
-          row.append(label, add);
-          return row;
-        }));
-        if (!pairs.length) {
-          const row = document.createElement('li');
-          row.textContent = '没有匹配的现货交易对。';
-          results.append(row);
-        }
+        matches = pairs;
+        searchStatus.textContent = pairs.length ? '' : '没有匹配的现货交易对。';
+        results.replaceChildren(...matches.map(searchResult));
       } catch (failure) {
-        if (version === searchVersion) error.textContent = String(failure);
+        if (version !== searchVersion) return;
+        searchStatus.textContent = '';
+        searchError.textContent = String(failure);
       }
     }, 140);
   });
 
-  invoke('list_watchlist').then(render).catch((failure) => {
-    error.textContent = String(failure);
-  });
-  document.querySelector('#cancel-remove').addEventListener('click', () => removeDialog.close());
-  confirmRemove.addEventListener('click', async () => {
-    if (!pendingRemoval) return;
-    confirmRemove.disabled = true;
-    const removed = await edit({ type: 'remove', symbol: pendingRemoval.pair.symbol });
-    if (removed) {
-      removeDialog.close();
-      search.focus();
-    } else {
-      removeError.textContent = error.textContent;
-      confirmRemove.disabled = false;
-    }
-  });
-  removeDialog.addEventListener('close', () => { pendingRemoval = undefined; });
+  invoke('list_watchlist').then(render).catch((failure) => { error.textContent = String(failure); });
+  function setQuotes(rows) {
+    quotes = new Map(rows.map((row) => [row.symbol, row]));
+    displayQuotes();
+  }
   window.__TAURI__.event.listen('quotes', ({ payload }) => setQuotes(payload))
     .then(() => invoke('quote_snapshot'))
     .then(setQuotes)

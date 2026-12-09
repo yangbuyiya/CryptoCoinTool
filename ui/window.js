@@ -2,6 +2,8 @@
   const { invoke } = window.__TAURI__.core;
   const top = document.querySelector('#keep-on-top');
   const opacity = document.querySelector('#opacity');
+  const opacityValue = document.querySelector('#opacity-value');
+  const settingsDialog = document.querySelector('#settings-dialog');
   const error = document.querySelector('#window-error');
   let committed;
   let pending = Promise.resolve();
@@ -9,6 +11,7 @@
   function applyOpacity() {
     document.documentElement.style.setProperty('--widget-opacity', Number(opacity.value) / 100);
     opacity.setAttribute('aria-valuetext', `${opacity.value}%`);
+    opacityValue.value = `${opacity.value}%`;
   }
 
   function render(settings) {
@@ -35,9 +38,16 @@
   async function control(action) {
     await pending;
     try { await invoke('control_window', { action }); }
-    catch (failure) { error.textContent = String(failure); }
+    catch (failure) {
+      const output = settingsDialog.open ? error : document.querySelector('#watchlist-error');
+      output.textContent = String(failure);
+    }
   }
 
+  document.querySelector('#open-settings').addEventListener('click', () => settingsDialog.showModal());
+  for (const button of document.querySelectorAll('[data-close]')) {
+    button.addEventListener('click', () => button.closest('dialog').close());
+  }
   top.addEventListener('change', save);
   opacity.addEventListener('input', applyOpacity);
   opacity.addEventListener('change', save);

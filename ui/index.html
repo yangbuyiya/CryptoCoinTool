@@ -12,61 +12,132 @@
 <body>
   <main>
     <header class="titlebar" data-tauri-drag-region>
+      <span class="market-mark" aria-hidden="true"><i></i><i></i><i></i></span>
       <h1 data-tauri-drag-region>自选行情</h1>
-      <div class="window-actions">
-        <button id="minimize-window" type="button" aria-label="最小化" title="最小化">−</button>
-        <button id="exit-window" type="button" aria-label="退出应用" title="退出应用">×</button>
-      </div>
+      <button id="open-search" class="icon-button add-button" type="button" aria-label="添加自选" title="添加自选" aria-haspopup="dialog"><span class="glyph" aria-hidden="true">&#xE710;</span></button>
+      <button id="open-settings" class="icon-button" type="button" aria-label="设置与提醒记录" title="设置与提醒记录" aria-haspopup="dialog"><span class="glyph" aria-hidden="true">&#xE712;</span></button>
+      <button id="minimize-window" class="icon-button" type="button" aria-label="最小化" title="最小化"><span class="glyph" aria-hidden="true">&#xE921;</span></button>
     </header>
-    <div class="toolbar">
-      <label><input id="keep-on-top" type="checkbox"> 置顶</label>
-      <label for="opacity">不透明度 <input id="opacity" type="range" min="45" max="100" value="100"></label>
-      <button id="open-history" type="button">提醒记录</button>
+    <div id="quote-scroll" hidden>
+      <div class="quote-grid column-head" aria-hidden="true">
+        <span>币种</span><span>最新价 <b>USDT</b></span><span>24h 涨跌</span>
+      </div>
+      <ul id="watchlist" aria-label="自选列表"></ul>
     </div>
-    <p id="window-error" class="error" role="alert"></p>
-    <label class="sr-only" for="market-search">搜索现货交易对</label>
-    <input id="market-search" type="search" placeholder="搜索交易对，如 BTC" autocomplete="off">
-    <ul id="search-results" aria-label="搜索结果"></ul>
-    <ul id="watchlist" aria-label="自选列表"></ul>
-    <p id="watchlist-empty" class="muted">添加第一个自选交易对。</p>
+    <div id="watchlist-empty" hidden>
+      <button id="add-first" type="button" class="empty-action" aria-haspopup="dialog">
+        <span class="glyph" aria-hidden="true">&#xE710;</span>添加第一个自选
+      </button>
+    </div>
     <p id="watchlist-error" class="error" role="alert"></p>
   </main>
-  <dialog id="rule-dialog" aria-labelledby="rule-heading">
-    <header><h2 id="rule-heading">价格提醒</h2><button id="close-rules" type="button">完成</button></header>
-    <ul id="rules" aria-label="价格规则"></ul>
-    <p id="rule-empty" class="muted">暂无提醒。</p>
-    <form id="rule-form">
-      <label>方向
-        <select id="rule-kind">
-          <option value="buy">跌到买入价 · ≤</option>
-          <option value="takeProfit">涨到预计止盈价 · ≥</option>
-        </select>
-      </label>
-      <label>目标价（USDT）
-        <input id="rule-target" inputmode="decimal" placeholder="例如 65000" required>
-      </label>
-      <p id="rule-preview" class="muted" aria-live="polite"></p>
-      <div class="form-actions">
-        <button id="cancel-rule" type="button" hidden>取消编辑</button>
-        <button id="submit-rule" class="primary" type="submit">添加提醒</button>
-      </div>
-    </form>
-    <p id="rule-error" class="error" role="alert"></p>
-  </dialog>
-  <dialog id="remove-dialog" aria-labelledby="remove-heading">
-    <header><h2 id="remove-heading">移出自选</h2></header>
-    <p id="remove-message"></p>
-    <p id="remove-error" class="error" role="alert"></p>
-    <div class="form-actions">
-      <button id="cancel-remove" type="button" autofocus>取消</button>
-      <button id="confirm-remove" type="button">确认移出</button>
+
+  <dialog id="search-dialog" aria-labelledby="search-heading">
+    <header class="view-head" data-tauri-drag-region>
+      <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
+      <h2 id="search-heading">添加自选</h2>
+    </header>
+    <label class="search-field">
+      <span class="glyph" aria-hidden="true">&#xE721;</span>
+      <span class="sr-only">搜索现货交易对</span>
+      <input id="market-search" type="search" placeholder="搜索币种或交易对，如 BTC" autocomplete="off" autofocus>
+    </label>
+    <div class="view-body result-body">
+      <p id="search-error" class="error" role="alert"></p>
+      <p id="search-status" class="muted" role="status"></p>
+      <ul id="search-results" aria-label="搜索结果"></ul>
     </div>
   </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-heading">
+    <header class="view-head" data-tauri-drag-region>
+      <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
+      <h2 id="settings-heading">小窗设置</h2>
+    </header>
+    <div class="view-body">
+      <label class="setting-row">窗口置顶 <input id="keep-on-top" type="checkbox" role="switch"></label>
+      <div class="setting-row opacity-row">
+        <label for="opacity">不透明度</label>
+        <input id="opacity" type="range" min="45" max="100" value="100">
+        <output for="opacity" id="opacity-value">100%</output>
+      </div>
+      <div class="settings-actions">
+        <button id="open-history" type="button" aria-haspopup="dialog">提醒记录</button>
+        <button id="exit-window" type="button" class="quiet">退出应用</button>
+      </div>
+      <p id="window-error" class="error" role="alert"></p>
+    </div>
+  </dialog>
+
+  <dialog id="pair-dialog" aria-labelledby="pair-heading">
+    <header class="view-head" data-tauri-drag-region>
+      <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
+      <h2 id="pair-heading"></h2>
+    </header>
+    <div class="view-body pair-actions">
+      <button id="open-rules" class="primary" type="button" aria-haspopup="dialog">价格提醒</button>
+      <div class="pair-order">
+        <button id="move-up" type="button"><span class="glyph" aria-hidden="true">&#xE74A;</span> 上移</button>
+        <button id="move-down" type="button"><span class="glyph" aria-hidden="true">&#xE74B;</span> 下移</button>
+        <button id="remove-pair" type="button" class="quiet" aria-haspopup="dialog">移出自选</button>
+      </div>
+      <p id="pair-error" class="error" role="alert"></p>
+    </div>
+  </dialog>
+
+  <dialog id="rule-dialog" aria-labelledby="rule-heading">
+    <header class="view-head" data-tauri-drag-region>
+      <button id="close-rules" type="button" class="back" data-close aria-label="返回交易对" title="返回交易对"></button>
+      <h2 id="rule-heading">价格提醒</h2>
+    </header>
+    <div class="view-body">
+      <form id="rule-form">
+        <label>方向
+          <select id="rule-kind">
+            <option value="buy">跌到买入价 ≤</option>
+            <option value="takeProfit">涨到止盈价 ≥</option>
+          </select>
+        </label>
+        <label>目标价（USDT）
+          <input id="rule-target" inputmode="decimal" placeholder="例如 65000" required>
+        </label>
+        <p id="rule-preview" class="muted" aria-live="polite"></p>
+        <div class="form-actions">
+          <button id="cancel-rule" type="button" hidden>取消编辑</button>
+          <button id="submit-rule" class="primary" type="submit">添加提醒</button>
+        </div>
+      </form>
+      <p id="rule-error" class="error" role="alert"></p>
+      <ul id="rules" aria-label="价格规则"></ul>
+      <p id="rule-empty" class="muted">暂无提醒。</p>
+    </div>
+  </dialog>
+
+  <dialog id="remove-dialog" aria-labelledby="remove-heading">
+    <header class="view-head" data-tauri-drag-region>
+      <button type="button" class="back" data-close aria-label="返回交易对" title="返回交易对"></button>
+      <h2 id="remove-heading">移出自选</h2>
+    </header>
+    <div class="view-body">
+      <p id="remove-message"></p>
+      <p id="remove-error" class="error" role="alert"></p>
+      <div class="form-actions">
+        <button id="cancel-remove" data-close type="button" autofocus>取消</button>
+        <button id="confirm-remove" class="danger" type="button">确认移出</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="history-dialog" aria-labelledby="history-heading">
-    <header><h2 id="history-heading">提醒记录</h2><button id="close-history" type="button">完成</button></header>
-    <ol id="history" aria-label="最近触发记录"></ol>
-    <p id="history-empty" class="muted">暂无触发记录。</p>
-    <p id="history-error" class="error" role="alert"></p>
+    <header class="view-head" data-tauri-drag-region>
+      <button id="close-history" type="button" class="back" data-close aria-label="返回设置" title="返回设置"></button>
+      <h2 id="history-heading">提醒记录</h2>
+    </header>
+    <div class="view-body">
+      <ol id="history" aria-label="最近触发记录"></ol>
+      <p id="history-empty" class="muted">暂无触发记录。</p>
+      <p id="history-error" class="error" role="alert"></p>
+    </div>
   </dialog>
 </body>
 </html>
