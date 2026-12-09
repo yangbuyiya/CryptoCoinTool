@@ -136,14 +136,18 @@
     pendingRemoval = pair;
     removeMessage.textContent = '正在读取提醒配置…';
     removeError.textContent = '';
+    document.querySelector('#remove-details').textContent = '';
+    document.querySelector('#remove-records').replaceChildren();
     confirmRemove.disabled = true;
     window.tickViews.open(removeDialog);
     try {
-      const rules = await invoke('list_rules', { symbol: pair.symbol });
+      const [rules, records] = await Promise.all([invoke('list_rules', { symbol: pair.symbol }), invoke('alert_history')]);
       if (!removeDialog.open || pendingRemoval !== pair) return;
-      removeMessage.textContent = rules.length
-        ? `移出 ${name(pair)} 后将暂停它的 ${rules.length} 条提醒。提醒配置和记录会保留。`
-        : `${name(pair)} 当前有 0 条提醒，确认移出自选？`;
+      document.querySelector('#remove-heading').textContent = '触发记录 · ' + records.length + ' 条';
+      window.tickRecords(document.querySelector('#remove-records'), records.slice(0,3));
+      removeMessage.textContent = `移出 ${pair.base} 将暂停 ${rules.length} 条提醒`;
+      const buys = rules.filter(rule => rule.kind === 'buy').length;
+      document.querySelector('#remove-details').textContent = `${buys} 条买入价 + ${rules.length - buys} 条止盈价规则与触发记录都会保留。重新添加 ${pair.base} 后由你手动启用。`;
       confirmRemove.disabled = false;
     } catch (failure) {
       if (pendingRemoval === pair) removeError.textContent = String(failure);

@@ -94,28 +94,19 @@
   </dialog>
 
   <dialog data-panel="history" id="remove-dialog" aria-labelledby="remove-heading">
-    <header class="view-head" data-tauri-drag-region>
-      <button type="button" class="back" data-close aria-label="返回交易对" title="返回交易对"></button>
-      <h2 id="remove-heading">移出自选</h2>
-    </header>
-    <div class="view-body">
-      <p id="remove-message"></p>
+    <header class="detail-head" data-tauri-drag-region><h2 id="remove-heading">触发记录</h2><button class="close-view" data-close aria-label="取消移出">×</button></header>
+    <div class="view-body history-body">
+      <ol id="remove-records" class="records" aria-label="近期触发记录"></ol>
+      <h3 class="impact-head">移出自选前 · 影响确认</h3>
+      <div class="warning-box impact"><strong id="remove-message"></strong><p id="remove-details"></p></div>
       <p id="remove-error" class="error" role="alert"></p>
-      <div class="form-actions">
-        <button id="cancel-remove" data-close type="button" autofocus>取消</button>
-        <button id="confirm-remove" class="danger" type="button">确认移出</button>
-      </div>
+      <div class="editor-actions"><button id="cancel-remove" data-close type="button" autofocus>取消</button><button id="confirm-remove" class="danger" type="button">移出并暂停提醒</button></div>
     </div>
   </dialog>
-
   <dialog data-panel="history" id="history-dialog" aria-labelledby="history-heading">
-    <header class="view-head" data-tauri-drag-region>
-      <button id="close-history" type="button" class="back" data-close aria-label="返回设置" title="返回设置"></button>
-      <h2 id="history-heading">提醒记录</h2>
-    </header>
-    <div class="view-body">
-      <ol id="history" aria-label="最近触发记录"></ol>
-      <p id="history-empty" class="muted">暂无触发记录。</p>
+    <header class="detail-head" data-tauri-drag-region><h2 id="history-heading">触发记录</h2><button class="close-view" id="close-history" data-close aria-label="返回">×</button></header>
+    <div class="view-body history-body"><p class="panel-note">每档每次启用后只触发一次</p>
+      <ol id="history" class="records" aria-label="最近触发记录"></ol><p id="history-empty" class="muted">暂无触发记录。</p>
       <p id="history-error" class="error" role="alert"></p>
     </div>
   </dialog>

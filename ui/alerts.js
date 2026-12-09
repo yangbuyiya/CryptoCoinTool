@@ -138,25 +138,27 @@
   });
   $('#rules-history').addEventListener('click', () => $('#open-history').click());
   const historyDialog = $('#history-dialog'), history = $('#history'), historyEmpty = $('#history-empty'), historyError = $('#history-error');
+  window.tickRecords = (container, records) => {
+    container.replaceChildren(...records.map(record => {
+      const row = document.createElement('li');
+      row.dataset.record = record.ruleId + '-' + record.timeMs;
+      const label = document.createElement('strong');
+      label.textContent = record.pair.base + ' / ' + record.pair.quote + ' · ' + labels[record.kind] + ' ' + signs[record.kind] + ' ' + format(record.target);
+      const time = document.createElement('time'); time.textContent = when(record.timeMs);
+      time.dateTime = new Date(record.timeMs).toISOString();
+      const detail = document.createElement('small');
+      detail.textContent = '触发价 ' + format(record.price) + ' ' + record.pair.quote + (record.recovered ? ' · 恢复后检测到' : '');
+      row.append(label,time,detail); return row;
+    }));
+  };
   async function refreshHistory() {
     try {
       const records = await invoke('alert_history');
       historyError.textContent = '';
       historyEmpty.hidden = records.length > 0;
-      history.replaceChildren(...records.map((record) => {
-        const row = document.createElement('li');
-        row.className = 'rule-row';
-        const label = document.createElement('strong');
-        label.textContent = `${record.pair.base}/${record.pair.quote} ${labels[record.kind]} ${record.target}`;
-        const detail = document.createElement('span');
-        detail.className = 'muted';
-        detail.textContent = `触发价 ${record.price} · ${when(record.timeMs)}${record.recovered ? ' · 恢复后检测到' : ''}`;
-        row.append(label, detail);
-        return row;
-      }));
-    } catch (failure) {
-      historyError.textContent = String(failure);
-    }
+      $('#history-heading').textContent = '触发记录 · ' + records.length + ' 条';
+      window.tickRecords(history, records);
+    } catch (failure) { historyError.textContent = String(failure); }
   }
 
   function refreshOpenDialogs() {

@@ -279,3 +279,14 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .editor-actions { display: flex; gap: 10px; margin: auto 0 8px; padding-top: 8px; }
 .editor-actions button { flex: 1; min-height: 30px; }
 .warn-action, .warn-action:hover { color: #16191f !important; background: #ff9800 !important; border-color: #ff9800 !important; }
+
+.history-body { padding: 9px 11px; }
+.records { display: grid; gap: 4px; }
+.records li { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 5px; align-items: baseline; padding: 7px 10px; background: var(--raised); border-radius: 4px; }
+.records strong { font-size: 10px; font-weight: 500; }
+.records time { color: var(--dim); font: 9px var(--mono); }
+.records small { grid-column: 1/-1; color: var(--muted); font-size: 9px; }
+.impact-head { margin: 8px 0 5px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 11px; }
+.impact { padding: 12px; }
+.impact p { line-height: 1.55; }
+.history-body .editor-actions { padding: 0; margin-top: 8px; }
