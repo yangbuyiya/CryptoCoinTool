@@ -20,11 +20,13 @@
   let pair;
   let editing;
   let pendingEnable;
+  let confirmation;
   let saving = false;
   let revision = 0;
 
   function resetForm() {
     editing = undefined;
+    confirmation = undefined;
     pendingEnable = undefined;
     form.reset();
     cancel.hidden = true;
@@ -123,7 +125,14 @@
     saving = true;
     error.textContent = '';
     try {
-      await invoke('edit_rule', { edit });
+      const result = await invoke('edit_rule', { edit, confirmation });
+      if (result.status === 'confirm') {
+        confirmation = result.token;
+        preview.textContent = `当前价 ${result.price} 已满足触发条件。`;
+        submit.textContent = '仍然保存并触发';
+        cancel.hidden = false;
+        return;
+      }
       resetForm();
       await refreshRules();
     } catch (failure) {
@@ -145,6 +154,7 @@
   });
   cancel.addEventListener('click', resetForm);
   form.addEventListener('input', () => {
+    confirmation = undefined;
     if (pendingEnable) resetForm();
     else refreshPreview();
   });

@@ -1,9 +1,9 @@
 use crate::{
     market::Quote,
-    store::{Config, Rule, RuleKind, RuleStatus, Trigger},
+    store::{Config, Rule, RuleKind, RuleStatus, Store, Trigger},
 };
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub fn parse_target(text: &str) -> Result<Decimal, String> {
     let target = Decimal::from_str_exact(text.trim()).map_err(|_| "请输入有效的目标价")?;
@@ -21,7 +21,7 @@ pub fn matches(kind: RuleKind, target: Decimal, quote: &Quote, now: u64) -> bool
         }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Edit {
     Add {
@@ -41,6 +41,91 @@ pub enum Edit {
     Delete {
         id: u64,
     },
+}
+
+#[derive(Default)]
+pub struct Submissions {
+    sequence: u64,
+    pending: Option<(u64, Edit, Option<Rule>)>,
+    completed: Option<(u64, Edit)>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum Submission {
+    Saved,
+    Confirm { token: u64, price: String },
+}
+
+impl Submissions {
+    pub fn submit(
+        &mut self,
+        store: &mut Store,
+        edit: Edit,
+        confirmation: Option<u64>,
+        quote: impl FnOnce(&str) -> Option<Quote>,
+        now: u64,
+    ) -> Result<(Submission, Vec<Trigger>), String> {
+        let current = match &edit {
+            Edit::Add { .. } => None,
+            Edit::Update { id, .. } | Edit::SetEnabled { id, .. } | Edit::Delete { id } => {
+                store.config().rules.iter().find(|r| r.id == *id).cloned()
+            }
+        };
+        if let Some(token) = confirmation {
+            if self
+                .completed
+                .as_ref()
+                .is_some_and(|(done, input)| *done == token && input == &edit)
+            {
+                return Ok((Submission::Saved, vec![]));
+            }
+            if !self.pending.as_ref().is_some_and(|(asked, input, base)| {
+                *asked == token && input == &edit && base == &current
+            }) {
+                return Err("确认已失效，请重新检查此档位".into());
+            }
+        }
+        let mut candidate = store.config().clone();
+        let id = apply(&mut candidate, edit.clone())?;
+        let trigger_quote = id
+            .and_then(|id| candidate.rules.iter().find(|r| r.id == id))
+            .filter(|r| r.status == RuleStatus::Enabled)
+            .and_then(|r| quote(&r.pair.symbol).filter(|q| matches(r.kind, r.target, q, now)));
+        if let Some(q) = &trigger_quote {
+            if confirmation.is_none() {
+                let token = match &self.pending {
+                    Some((token, input, base)) if input == &edit && base == &current => *token,
+                    _ => {
+                        self.sequence = self
+                            .sequence
+                            .checked_add(1)
+                            .ok_or("需要重新打开提醒编辑器")?;
+                        self.pending = Some((self.sequence, edit, current));
+                        self.sequence
+                    }
+                };
+                return Ok((
+                    Submission::Confirm {
+                        token,
+                        price: crate::quotes::format_price(q.price),
+                    },
+                    vec![],
+                ));
+            }
+        }
+        let records = store.edit(|config| {
+            *config = candidate;
+            Ok(trigger_quote
+                .map(|q| record_matches(config, &q, now, false, id))
+                .unwrap_or_default())
+        })?;
+        self.pending = None;
+        if let Some(token) = confirmation {
+            self.completed = Some((token, edit));
+        }
+        Ok((Submission::Saved, records))
+    }
 }
 
 pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
@@ -205,6 +290,140 @@ mod tests {
         ));
         assert!(parse_target("0").is_err());
         assert!(parse_target("-100.10").is_err());
+    }
+
+    #[test]
+    fn confirms_latest_price_once_and_rechecks_stale_or_modified_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("settings.json")).unwrap();
+        store
+            .edit(|c| {
+                c.watchlist.push(demo_catalog()[1].clone());
+                Ok(())
+            })
+            .unwrap();
+        let mut submissions = Submissions::default();
+        let add = Edit::Add {
+            symbol: "ETHUSDT".into(),
+            kind: RuleKind::Buy,
+            target: "3100".into(),
+        };
+        let quote = |price, time_ms| {
+            Some(Quote {
+                symbol: "ETHUSDT".into(),
+                price: Decimal::new(price, 2),
+                change: None,
+                time_ms,
+            })
+        };
+        let submit = |s: &mut Submissions, st: &mut Store, input: Edit, token, price, time, now| {
+            s.submit(st, input, token, |_| quote(price, time), now)
+        };
+        let token = |result| match result {
+            Submission::Confirm { token, .. } => token,
+            _ => panic!("expected confirmation"),
+        };
+        assert!(!matches(
+            RuleKind::Buy,
+            Decimal::from(3100),
+            &quote(320000, 1000).unwrap(),
+            1000
+        ));
+        let first = submit(
+            &mut submissions,
+            &mut store,
+            add.clone(),
+            None,
+            304218,
+            1000,
+            1000,
+        )
+        .unwrap();
+        let confirm = token(first.0);
+        assert!(
+            first.1.is_empty()
+                && store.config().rules.is_empty()
+                && store.config().history.is_empty()
+        );
+        let edited = Edit::Add {
+            symbol: "ETHUSDT".into(),
+            kind: RuleKind::Buy,
+            target: "3200".into(),
+        };
+        assert!(submit(
+            &mut submissions,
+            &mut store,
+            edited,
+            Some(confirm),
+            304218,
+            1000,
+            1000
+        )
+        .is_err());
+        for count in [1, 0] {
+            let out = submit(
+                &mut submissions,
+                &mut store,
+                add.clone(),
+                Some(confirm),
+                310000,
+                1000,
+                1000,
+            )
+            .unwrap();
+            assert_eq!(out.0, Submission::Saved);
+            assert_eq!(out.1.len(), count);
+        }
+        assert_eq!(store.config().history.len(), 1);
+        let enable = Edit::SetEnabled {
+            id: 1,
+            enabled: true,
+        };
+        let next = token(
+            submit(
+                &mut submissions,
+                &mut store,
+                enable.clone(),
+                None,
+                310000,
+                1000,
+                1000,
+            )
+            .unwrap()
+            .0,
+        );
+        assert_eq!(store.config().rules[0].status, RuleStatus::Triggered);
+        let saved = submit(
+            &mut submissions,
+            &mut store,
+            enable,
+            Some(next),
+            310000,
+            1000,
+            1001 + MAX_QUOTE_AGE_MS,
+        )
+        .unwrap();
+        assert!(saved.1.is_empty());
+        assert_eq!(store.config().rules[0].status, RuleStatus::Enabled);
+        let update = Edit::Update {
+            id: 1,
+            kind: RuleKind::Buy,
+            target: "3200".into(),
+        };
+        let _ = token(
+            submit(
+                &mut submissions,
+                &mut store,
+                update,
+                None,
+                304218,
+                1000,
+                1000,
+            )
+            .unwrap()
+            .0,
+        );
+        assert_eq!(store.config().rules[0].target, Decimal::from(3100));
     }
 
     #[test]

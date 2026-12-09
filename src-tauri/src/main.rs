@@ -36,28 +36,19 @@ fn edit_rule(
     app: tauri::AppHandle,
     store: tauri::State<'_, Mutex<Store>>,
     market: tauri::State<'_, Arc<Market>>,
+    submissions: tauri::State<'_, Mutex<alerts::Submissions>>,
     edit: alerts::Edit,
-) -> Result<(), String> {
-    let triggered = store.lock().unwrap().edit(|config| {
-        let Some(id) = alerts::apply(config, edit)? else {
-            return Ok(Vec::new());
-        };
-        let Some(rule) = config.rules.iter().find(|rule| rule.id == id) else {
-            return Ok(Vec::new());
-        };
-        let Some(quote) = market.quote(&rule.pair.symbol) else {
-            return Ok(Vec::new());
-        };
-        Ok(alerts::record_matches(
-            config,
-            &quote,
-            market::now_ms(),
-            false,
-            Some(id),
-        ))
-    })?;
+    confirmation: Option<u64>,
+) -> Result<alerts::Submission, String> {
+    let (outcome, triggered) = submissions.lock().unwrap().submit(
+        &mut store.lock().unwrap(),
+        edit,
+        confirmation,
+        |symbol| market.quote(symbol),
+        market::now_ms(),
+    )?;
     deliver_alerts(&app, &triggered);
-    Ok(())
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -297,6 +288,7 @@ fn main() {
             market.set_pairs(&store.config().watchlist);
             app.manage(market.clone());
             app.manage(Mutex::new(store));
+            app.manage(Mutex::new(alerts::Submissions::default()));
             widget_window::setup(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = taskbar_preview::install(&window) {
