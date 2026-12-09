@@ -13,6 +13,8 @@ use tauri::{Emitter, Manager};
 use tokio::sync::Notify;
 
 mod desktop;
+#[cfg(windows)]
+mod taskbar_preview;
 mod widget_window;
 
 #[tauri::command]
@@ -278,6 +280,12 @@ fn main() {
             app.manage(market.clone());
             app.manage(Mutex::new(store));
             widget_window::setup(app)?;
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                if let Err(error) = taskbar_preview::install(&window) {
+                    eprintln!("无法启用任务栏报价缩略图：{error}");
+                }
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 market
