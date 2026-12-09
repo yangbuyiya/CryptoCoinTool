@@ -3,6 +3,8 @@
 use serde::Serialize;
 use tauri::Emitter;
 
+mod desktop;
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SampleQuote {
@@ -12,7 +14,7 @@ struct SampleQuote {
 }
 
 #[tauri::command]
-fn sample_quote(window: tauri::WebviewWindow, step: usize) -> SampleQuote {
+fn sample_quote(app: tauri::AppHandle, step: usize) -> SampleQuote {
     let (price, change) = [
         ("68,450.20", "+2.30%"),
         ("65,100.00", "−1.06%"),
@@ -23,21 +25,29 @@ fn sample_quote(window: tauri::WebviewWindow, step: usize) -> SampleQuote {
         price,
         change,
     };
-    #[cfg(target_os = "windows")]
-    if let Err(error) = window.set_title(&format!("BTC {} {}", quote.price, quote.change)) {
-        eprintln!("无法更新任务栏报价：{error}");
+    if let Err(error) =
+        desktop::update_summary(&app, &format!("BTC {} {}", quote.price, quote.change))
+    {
+        eprintln!("无法更新系统栏报价：{error}");
     }
-    #[cfg(not(target_os = "windows"))]
-    let _ = window;
     quote
 }
 
 #[tauri::command]
-fn minimize_with_sample(window: tauri::WebviewWindow, step: usize) -> Result<(), String> {
+fn minimize_with_sample(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    step: usize,
+) -> Result<(), String> {
     window.minimize().map_err(|error| error.to_string())?;
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
-        let quote = sample_quote(window.clone(), step);
+        let quote = sample_quote(app.clone(), step);
+        desktop::notify(
+            &app,
+            "模拟到价提醒",
+            &format!("{} {}", quote.symbol, quote.price),
+        );
         let _ = window.emit("sample-quote", quote);
     });
     Ok(())
@@ -45,6 +55,14 @@ fn minimize_with_sample(window: tauri::WebviewWindow, step: usize) -> Result<(),
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            desktop::install_menu_bar(app)?;
+            #[cfg(not(target_os = "macos"))]
+            desktop::update_summary(app.handle(), desktop::APP_TITLE)?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![sample_quote, minimize_with_sample])
         .run(tauri::generate_context!())
         .expect("无法启动桌面应用");
