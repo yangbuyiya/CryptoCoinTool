@@ -20,15 +20,18 @@
       <button id="open-settings" class="icon-button" type="button" aria-label="窗口设置" title="窗口设置" aria-haspopup="dialog"><span class="glyph" aria-hidden="true">&#xE713;</span></button>
       <button id="minimize-window" class="icon-button" type="button" aria-label="收起到任务栏" title="收起到任务栏"><span class="glyph" aria-hidden="true">&#xE711;</span></button>
     </header>
+    <div id="stale-banner" hidden><span id="stale-message"></span><button id="retry-quotes" type="button">重试</button></div>
     <div id="quote-head" class="quote-grid column-head" aria-hidden="true" hidden>
       <span>币种</span><span>最新价 / USDT</span><span>24h</span>
     </div>
     <div id="quote-scroll" hidden><ul id="watchlist" aria-label="自选列表"></ul></div>
     <footer id="quote-footer" hidden><span id="quote-updated"></span><span id="scroll-hint"></span></footer>
     <div id="watchlist-empty" hidden>
-      <button id="add-first" type="button" class="empty-action" aria-haspopup="dialog">
-        <span class="glyph" aria-hidden="true">&#xE710;</span>添加第一个自选
-      </button>
+      <span class="empty-plus" aria-hidden="true">＋</span>
+      <h2>还没有自选币种</h2>
+      <p>从 Binance 的 USDT 现货交易对搜索并添加。第一个添加的币种会成为任务栏展示项。</p>
+      <button id="add-first" type="button" class="empty-action" aria-haspopup="dialog">＋ 添加第一个币种</button>
+      <small>提示：按 / 可直接唤起搜索 · 数据源 Binance 现货</small>
     </div>
     <p id="watchlist-error" class="error" role="alert"></p>
   </main>

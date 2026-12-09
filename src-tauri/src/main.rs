@@ -119,6 +119,11 @@ async fn edit_watchlist(
 }
 
 #[tauri::command]
+fn retry_quotes(market: tauri::State<'_, Arc<Market>>) {
+    market.retry();
+}
+
+#[tauri::command]
 fn quote_snapshot(
     store: tauri::State<'_, Mutex<Store>>,
     market: tauri::State<'_, Arc<Market>>,
@@ -323,6 +328,7 @@ fn main() {
             search_pairs,
             edit_watchlist,
             quote_snapshot,
+            retry_quotes,
             demo_quote,
             demo_window_state,
             list_rules,

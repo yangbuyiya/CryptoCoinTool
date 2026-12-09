@@ -79,14 +79,19 @@
     const stamps = visible.map(row => row.timeMs).filter(Number.isFinite);
     const latest = stamps.length ? timeFormat.format(Math.max(...stamps)) : '—';
     const connection = visible[0]?.connection;
-    const state = !watchlist.length ? 'empty' : !stamps.length ? 'waiting' : 'live';
+    const cached = visible.filter(row => row.price);
+    const allStale = cached.length > 0 && cached.every(row => row.stale);
+    const state = !watchlist.length ? 'empty' : allStale ? 'stale' : !stamps.length ? 'waiting' : 'live';
+    document.querySelector('main').dataset.state = state;
+    document.querySelector('#stale-banner').hidden = !allStale;
+    document.querySelector('#stale-message').textContent = `行情已过期 · 显示 ${latest} 的最后价格`;
     const label = connection === 'snapshot' ? '快照' : '实时';
     const searchButton = document.querySelector('#open-search');
     searchButton.dataset.state = state;
-    document.querySelector('#feed-status').textContent = state === 'empty' ? '未添加币种'
+    document.querySelector('#feed-status').textContent = state === 'empty' ? '未添加币种' : allStale ? '连接中断 · 缓存报价'
       : `${state === 'waiting' ? '连接中' : label} · ${watchlist.length}${compact.matches ? '' : ' 个自选'}`;
     document.querySelector('#feed-time').textContent = stamps.length ? latest : '';
-    document.querySelector('#quote-updated').textContent = `更新于 ${latest} · Binance 现货`;
+    document.querySelector('#quote-updated').textContent = allStale ? '非实时 · 重新连接后自动刷新，过期行情暂停提醒' : `更新于 ${latest} · Binance 现货`;
     updateScrollHint();
     for (const item of list.children) {
       const quote = quotes.get(item.dataset.symbol);
@@ -95,7 +100,10 @@
       const stale = Boolean(quote?.stale);
       const change = item.querySelector('.quote-notice');
       item.querySelector('.quote-price').textContent = quote?.price ?? '—';
-      item.querySelector('.quote-age').hidden = !stale;
+      const age = item.querySelector('.quote-age');
+      age.hidden = !waiting && (!stale || allStale);
+      age.textContent = waiting ? '等待报价…' : '非实时';
+      row.dataset.waiting = String(waiting);
       row.dataset.stale = String(stale);
       change.textContent = waiting ? '待报价' : (quote.change ?? '—').replace('-', '−');
       let tone = 'neutral';
@@ -246,6 +254,20 @@
     }, 140);
   });
 
+  document.querySelector('#retry-quotes').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try { await invoke('retry_quotes'); }
+    catch (failure) { error.textContent = String(failure); }
+    finally { setTimeout(() => { button.disabled = false; }, 1000); }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === '/' && !event.ctrlKey && !event.altKey && !event.metaKey &&
+        !document.querySelector('dialog[open]') && !event.target.closest('input, textarea, [contenteditable="true"]')) {
+      event.preventDefault();
+      openSearch();
+    }
+  });
   window.addEventListener('resize', displayQuotes);
   scroll.addEventListener('scroll', updateScrollHint, { passive: true });
   document.querySelector('#open-alerts').addEventListener('click', () => {

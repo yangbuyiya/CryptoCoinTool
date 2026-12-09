@@ -88,6 +88,27 @@ h2 { flex: 1; font-size: 13px; }
   .quote-price { font-size: 15px; }
   .quote-row { height: 38px; }
 }
+#stale-banner { flex: none; height: 26px; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 9px; color: var(--amber); background: #3a2c17; font-size: 10px; }
+#stale-message { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#retry-quotes { min-height: 16px; padding: 0 12px; background: #4a381f; border: 0; color: var(--amber); }
+#open-search[data-state="stale"], main[data-state="stale"] #quote-footer { color: var(--amber); }
+#open-search[data-state="stale"] i { background: #ff9800; }
+main[data-state="stale"] #scroll-hint { display: none; }
+main[data-state="stale"] .quote-row { height: 32px; }
+.quote-row[data-stale="true"] { position: relative; }
+.quote-row[data-stale="true"]::before { position: absolute; top: 6px; bottom: 6px; left: -1px; width: 3px; border-radius: 2px; background: #ff9800; content: ""; }
+.quote-row[data-stale="true"] .symbol-cell { padding-left: 4px; }
+.quote-row[data-waiting="true"] .quote-age { color: var(--dim); }
+.quote-row[data-waiting="true"] .quote-price { width: 100%; height: 21px; font-size: 0; background: linear-gradient(var(--line),var(--line)) left 2px / 100% 9px no-repeat, linear-gradient(#242832,#242832) left 15px / 65% 6px no-repeat; border-radius: 3px; }
+.quote-row[data-waiting="true"] .quote-notice { font-family: inherit; line-height: 1.2; font-size: 9px; }
+#watchlist-empty { display: flex; flex-direction: column; justify-content: space-evenly; align-items: center; padding: 4px 13px 1px; text-align: center; }
+.empty-plus { display: grid; place-items: center; width: 35px; height: 35px; border: 1px dashed var(--edge); border-radius: 50%; color: var(--link); font: 26px/1 sans-serif; }
+#watchlist-empty h2 { flex: none; font-size: 14px; }
+#watchlist-empty p { max-width: 247px; color: var(--muted); font-size: 10px; }
+#add-first { min-width: 160px; border: 0; font-size: 11px; font-weight: 600; }
+#watchlist-empty small { font-size: 9px; color: var(--dim); }
+@media (max-height: 151px) { .empty-plus { display: none; } #watchlist-empty { gap: 2px; } }
+
 dialog { inset: 0; max-width: none; max-height: none; margin: 0; padding: 0; color: inherit; }
 dialog:not([open]) { display: none; }
 dialog::backdrop { background: transparent; }

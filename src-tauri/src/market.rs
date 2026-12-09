@@ -147,6 +147,16 @@ impl Market {
         });
     }
 
+    pub fn retry(&self) {
+        self.subscriptions.send_if_modified(|current| {
+            if current.symbols.is_empty() {
+                return false;
+            }
+            current.revision += 1;
+            true
+        });
+    }
+
     pub fn quotes(&self) -> HashMap<String, Quote> {
         self.quotes.lock().unwrap().clone()
     }
