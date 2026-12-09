@@ -337,6 +337,7 @@ fn main() {
             alert_history,
             widget_window::window_settings,
             widget_window::set_window_settings,
+            widget_window::set_panel,
             widget_window::control_window
         ])
         .run(tauri::generate_context!())

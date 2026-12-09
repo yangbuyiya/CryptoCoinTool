@@ -140,7 +140,7 @@
     list.replaceChildren();
     empty.hidden = true;
     document.querySelector('#rule-heading').textContent = `${pair.base}/${pair.quote} 价格提醒`;
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) window.tickViews.open(dialog);
     try { await refreshRules(); } catch (failure) { error.textContent = String(failure); }
   });
   cancel.addEventListener('click', resetForm);
@@ -187,7 +187,7 @@
   }
 
   document.querySelector('#open-history').addEventListener('click', () => {
-    historyDialog.showModal();
+    window.tickViews.open(historyDialog);
     refreshHistory();
   });
   document.addEventListener('visibilitychange', refreshOpenDialogs);

@@ -5,6 +5,75 @@ use tauri::{App, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
 
 const MIN_OPACITY: u8 = 45;
 
+#[derive(Clone, Copy)]
+struct QuoteGeometry {
+    position: PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+}
+
+#[derive(Default)]
+struct Panels(Mutex<Option<QuoteGeometry>>);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Panel {
+    Quotes,
+    Manage,
+    Settings,
+    Rules,
+    Editor,
+    History,
+}
+
+#[tauri::command]
+pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
+    let panels = window.state::<Panels>();
+    let mut saved = panels.0.lock().unwrap();
+    let target = match panel {
+        Panel::Quotes => {
+            if let Some(home) = *saved {
+                window.set_position(home.position)?;
+                window.set_size(home.size)?;
+                *saved = None;
+            }
+            return Ok(());
+        }
+        Panel::Manage => [420.0, 340.0],
+        Panel::Settings => [320.0, 260.0],
+        Panel::Rules | Panel::History => [420.0, 388.0],
+        Panel::Editor => [340.0, 300.0],
+    };
+    let current = window.outer_position()?;
+    let inner = window.inner_size()?;
+    let outer = window.outer_size()?;
+    let scale = window.scale_factor()?;
+    let home = *saved.get_or_insert(QuoteGeometry {
+        position: current,
+        size: inner,
+    });
+    let monitor = window.current_monitor()?;
+    let mut size = tauri::LogicalSize::new(target[0], target[1]).to_physical::<u32>(scale);
+    if let Some(monitor) = monitor {
+        let area = monitor.work_area();
+        let frame = [
+            outer.width.saturating_sub(inner.width),
+            outer.height.saturating_sub(inner.height),
+        ];
+        size.width = size.width.min(area.size.width.saturating_sub(frame[0]));
+        size.height = size.height.min(area.size.height.saturating_sub(frame[1]));
+        if let Some([x, y]) = fit_window(
+            [home.position.x, home.position.y],
+            [size.width + frame[0], size.height + frame[1]],
+            [area.position.x, area.position.y],
+            [area.size.width, area.size.height],
+            true,
+        ) {
+            window.set_position(PhysicalPosition::new(x, y))?;
+        }
+    }
+    window.set_size(size)
+}
+
 #[tauri::command]
 pub fn window_settings(store: State<'_, Mutex<Store>>) -> WindowSettings {
     store.lock().unwrap().config().window.clone()
@@ -58,6 +127,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window("main") else {
         return Ok(());
     };
+    app.manage(Panels::default());
     let settings = window_settings(app.state());
     window.set_always_on_top(settings.always_on_top)?;
     if let Some(saved) = settings.position {
@@ -117,7 +187,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
 }
 
 fn save_current_position(window: &WebviewWindow) {
-    if window.is_minimized().unwrap_or(true) {
+    if window.state::<Panels>().0.lock().unwrap().is_some() || window.is_minimized().unwrap_or(true)
+    {
         return;
     }
     let Ok(position) = window.outer_position() else {

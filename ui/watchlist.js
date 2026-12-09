@@ -34,7 +34,7 @@
     moveUp.disabled = index === 0;
     moveDown.disabled = index === watchlist.length - 1;
     pairError.textContent = '';
-    pairDialog.showModal();
+    window.tickViews.open(pairDialog);
   }
 
   function quoteRow(pair) {
@@ -165,7 +165,7 @@
     removeMessage.textContent = '正在读取提醒配置…';
     removeError.textContent = '';
     confirmRemove.disabled = true;
-    removeDialog.showModal();
+    window.tickViews.open(removeDialog);
     try {
       const rules = await invoke('list_rules', { symbol: pair.symbol });
       if (!removeDialog.open || pendingRemoval !== pair) return;
@@ -203,7 +203,7 @@
   function openSearch() {
     resetSearch();
     search.value = '';
-    searchDialog.showModal();
+    window.tickViews.open(searchDialog);
     search.focus();
   }
   document.querySelector('#open-search').addEventListener('click', openSearch);

@@ -113,7 +113,7 @@ dialog { inset: 0; max-width: none; max-height: none; margin: 0; padding: 0; col
 dialog:not([open]) { display: none; }
 dialog::backdrop { background: transparent; }
 /* Each view replaces the previous one, including at low window opacity. */
-body:has(dialog[open]) main, dialog[open]:has(~ dialog[open]) { visibility: hidden; }
+body:has(dialog[open]) main, dialog[open]:not([data-active]) { visibility: hidden; }
 .view-head { gap: 6px; min-height: 35px; padding-left: 6px; }
 .view-head h2 { pointer-events: none; }
 .back::before { content: "\E72B"; }

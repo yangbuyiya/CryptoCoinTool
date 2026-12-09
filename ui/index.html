@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>刻度 TICK</title>
   <link rel="stylesheet" href="app.css">
+  <script src="views.js" defer></script>
   <script src="watchlist.js" defer></script>
   <script src="alerts.js" defer></script>
   <script src="window.js" defer></script>
@@ -36,7 +37,7 @@
     <p id="watchlist-error" class="error" role="alert"></p>
   </main>
 
-  <dialog id="search-dialog" aria-labelledby="search-heading">
+  <dialog data-panel="manage" id="search-dialog" aria-labelledby="search-heading">
     <header class="view-head" data-tauri-drag-region>
       <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
       <h2 id="search-heading">添加自选</h2>
@@ -53,7 +54,7 @@
     </div>
   </dialog>
 
-  <dialog id="settings-dialog" aria-labelledby="settings-heading">
+  <dialog data-panel="settings" id="settings-dialog" aria-labelledby="settings-heading">
     <header class="view-head" data-tauri-drag-region>
       <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
       <h2 id="settings-heading">小窗设置</h2>
@@ -73,7 +74,7 @@
     </div>
   </dialog>
 
-  <dialog id="pair-dialog" aria-labelledby="pair-heading">
+  <dialog data-panel="rules" id="pair-dialog" aria-labelledby="pair-heading">
     <header class="view-head" data-tauri-drag-region>
       <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
       <h2 id="pair-heading"></h2>
@@ -89,7 +90,7 @@
     </div>
   </dialog>
 
-  <dialog id="rule-dialog" aria-labelledby="rule-heading">
+  <dialog data-panel="rules" id="rule-dialog" aria-labelledby="rule-heading">
     <header class="view-head" data-tauri-drag-region>
       <button id="close-rules" type="button" class="back" data-close aria-label="返回交易对" title="返回交易对"></button>
       <h2 id="rule-heading">价格提醒</h2>
@@ -117,7 +118,7 @@
     </div>
   </dialog>
 
-  <dialog id="remove-dialog" aria-labelledby="remove-heading">
+  <dialog data-panel="history" id="remove-dialog" aria-labelledby="remove-heading">
     <header class="view-head" data-tauri-drag-region>
       <button type="button" class="back" data-close aria-label="返回交易对" title="返回交易对"></button>
       <h2 id="remove-heading">移出自选</h2>
@@ -132,7 +133,7 @@
     </div>
   </dialog>
 
-  <dialog id="history-dialog" aria-labelledby="history-heading">
+  <dialog data-panel="history" id="history-dialog" aria-labelledby="history-heading">
     <header class="view-head" data-tauri-drag-region>
       <button id="close-history" type="button" class="back" data-close aria-label="返回设置" title="返回设置"></button>
       <h2 id="history-heading">提醒记录</h2>

@@ -45,7 +45,7 @@
     }
   }
 
-  document.querySelector('#open-settings').addEventListener('click', () => settingsDialog.showModal());
+  document.querySelector('#open-settings').addEventListener('click', () => window.tickViews.open(settingsDialog));
   for (const button of document.querySelectorAll('[data-close]')) {
     button.addEventListener('click', () => button.closest('dialog').close());
   }

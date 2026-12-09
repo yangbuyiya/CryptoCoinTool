@@ -1,0 +1,30 @@
+(() => {
+  const stack = [];
+  let resize = Promise.resolve();
+
+  function reveal() {
+    const active = stack.at(-1)?.dialog;
+    for (const dialog of document.querySelectorAll('dialog')) dialog.toggleAttribute('data-active', dialog === active);
+    const panel = active?.dataset.panel || 'quotes';
+    resize = resize.then(() => window.__TAURI__.core.invoke('set_panel', { panel })).catch(failure => {
+      const output = active?.querySelector('.error') ?? document.querySelector('#watchlist-error');
+      output.textContent = String(failure);
+    });
+  }
+
+  window.tickViews = {
+    open(dialog) {
+      if (dialog.open) return;
+      stack.push({ dialog, opener: document.activeElement });
+      dialog.showModal();
+      reveal();
+    }
+  };
+  document.addEventListener('close', event => {
+    const index = stack.findIndex(entry => entry.dialog === event.target && !entry.dialog.open);
+    if (index < 0) return;
+    const [{ opener }] = stack.splice(index, 1);
+    reveal();
+    if (opener?.isConnected && (!stack.length || stack.at(-1).dialog.contains(opener))) opener.focus();
+  }, true);
+})();
