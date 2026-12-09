@@ -291,6 +291,7 @@ fn main() {
             app.manage(Mutex::new(store));
             app.manage(Mutex::new(alerts::Submissions::default()));
             widget_window::setup(app)?;
+            desktop::setup_tray(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = taskbar_preview::install(&window) {
                     eprintln!("无法启用任务栏报价缩略图：{error}");

@@ -166,11 +166,28 @@ pub fn control_window(window: WebviewWindow, action: WindowAction) -> Result<(),
     match action {
         WindowAction::Minimize => window.minimize().map_err(|error| error.to_string()),
         WindowAction::Exit => {
-            save_current_position(&window);
-            window.app_handle().exit(0);
+            exit_app(window.app_handle());
             Ok(())
         }
     }
+}
+
+pub fn exit_app(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let saved = *window.state::<Panels>().0.lock().unwrap();
+        if let Some(home) = saved {
+            let logical = home.size.to_logical::<u32>(home.scale);
+            let store = app.state::<Mutex<Store>>();
+            let _ = store.lock().unwrap().edit(|c| {
+                c.window.position = Some([home.position.x, home.position.y]);
+                c.window.size = Some([logical.width, logical.height]);
+                Ok(())
+            });
+        } else {
+            save_current_position(&window);
+        }
+    }
+    app.exit(0);
 }
 
 pub fn setup(app: &App) -> tauri::Result<()> {
