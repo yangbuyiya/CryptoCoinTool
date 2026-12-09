@@ -54,6 +54,16 @@ pub struct Trigger {
     pub price: Decimal,
     pub time_ms: u64,
     pub recovered: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Delivery>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Delivery {
+    Pending,
+    Sent,
+    Failed,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -193,6 +203,7 @@ mod tests {
                     price: Decimal::new(64_900, 0),
                     time_ms: 100,
                     recovered: false,
+                    delivery: None,
                 });
                 Ok(())
             })

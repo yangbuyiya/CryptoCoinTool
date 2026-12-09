@@ -1,9 +1,9 @@
+use tauri::Emitter;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     App, AppHandle, Manager,
 };
-use tauri_plugin_notification::NotificationExt;
 
 pub const APP_TITLE: &str = "刻度 TICK";
 
@@ -58,8 +58,96 @@ pub fn update_summary(app: &AppHandle, summary: &str) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn notify(app: &AppHandle, title: &str, body: &str) {
-    if let Err(error) = app.notification().builder().title(title).body(body).show() {
-        eprintln!("无法发送系统通知：{error}");
+pub type RecordKey = (u64, u64);
+
+#[derive(Default)]
+pub struct Activation(std::sync::Mutex<Option<RecordKey>>);
+
+pub fn queue_activation(app: &AppHandle, args: impl IntoIterator<Item = String>) {
+    let prefix = format!("{}://record/", app.config().identifier);
+    let record = args.into_iter().find_map(|arg| {
+        let (id, time) = arg.strip_prefix(&prefix)?.split_once('/')?;
+        Some((id.parse::<u64>().ok()?, time.parse::<u64>().ok()?))
+    });
+    if let Some(key) = record {
+        if let Some(state) = app.try_state::<Activation>() {
+            *state.0.lock().unwrap() = Some(key);
+            let _ = app.emit("record-activation", ());
+        }
+    }
+}
+
+#[tauri::command]
+pub fn take_record_activation(state: tauri::State<'_, Activation>) -> Option<RecordKey> {
+    state.0.lock().unwrap().take()
+}
+
+fn xml_text(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Result<(), String> {
+    use crypto_coin_tool::{quotes::format_price, store::RuleKind};
+    use windows::{
+        core::HSTRING,
+        Data::Xml::Dom::XmlDocument,
+        UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager},
+    };
+    #[cfg(debug_assertions)]
+    if app
+        .state::<std::sync::Arc<crypto_coin_tool::market::Market>>()
+        .is_demo()
+        && std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG").is_some()
+        && std::env::var_os("CRYPTO_COIN_TOOL_FAIL_NOTIFICATION").is_some()
+    {
+        return Err("模拟 Windows 通知提交失败".into());
+    }
+    let id = &app.config().identifier;
+    let uri = format!("{id}://record/{}/{}", record.rule_id, record.time_ms);
+    let direction = match record.kind {
+        RuleKind::Buy => "买入价 ≤",
+        RuleKind::TakeProfit => "止盈价 ≥",
+    };
+    let title = xml_text(&format!(
+        "{} {direction} {} 已触发",
+        record.pair.base,
+        format_price(record.target)
+    ));
+    let price = xml_text(&format!(
+        "触发价 {} {}{}",
+        format_price(record.price),
+        record.pair.quote,
+        if record.recovered {
+            " · 恢复后检测到"
+        } else {
+            ""
+        }
+    ));
+    let xml = format!(
+        r#"<toast activationType="protocol" launch="{uri}"><visual><binding template="ToastGeneric"><text>{title}</text><text>{price}</text></binding></visual><actions><action activationType="protocol" content="查看触发记录" arguments="{uri}"/></actions></toast>"#
+    );
+    let show = || -> windows::core::Result<bool> {
+        let doc = XmlDocument::new()?;
+        doc.LoadXml(&HSTRING::from(xml))?;
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(id))?;
+        // A newly installed desktop AUMID can report ERROR_NOT_FOUND until its first toast.
+        if notifier
+            .Setting()
+            .is_ok_and(|setting| setting != NotificationSetting::Enabled)
+        {
+            return Ok(false);
+        }
+        notifier.Show(&ToastNotification::CreateToastNotification(&doc)?)?;
+        Ok(true)
+    };
+    match show() {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("Windows 当前已关闭应用通知".into()),
+        Err(e) => Err(e.to_string()),
     }
 }

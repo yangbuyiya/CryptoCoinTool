@@ -221,6 +221,7 @@ pub fn record_matches(
             price: quote.price,
             time_ms: now,
             recovered,
+            delivery: Some(crate::store::Delivery::Pending),
         });
     }
     if !triggered.is_empty() {

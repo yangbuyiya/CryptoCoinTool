@@ -14,7 +14,11 @@
 
   window.tickViews = {
     open(dialog) {
-      if (dialog.open) return;
+      if (dialog.open) {
+        const index = stack.findIndex(entry => entry.dialog === dialog);
+        if (index >= 0) for (const entry of stack.slice(index + 1).reverse()) entry.dialog.close();
+        return;
+      }
       stack.push({ dialog, opener: document.activeElement });
       dialog.showModal();
       reveal();

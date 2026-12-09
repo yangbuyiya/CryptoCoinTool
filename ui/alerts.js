@@ -138,6 +138,8 @@
   });
   $('#rules-history').addEventListener('click', () => $('#open-history').click());
   const historyDialog = $('#history-dialog'), history = $('#history'), historyEmpty = $('#history-empty'), historyError = $('#history-error');
+  let activeRecord;
+  const deliveryText = { pending:'Windows 通知待确认', sent:'Windows 通知已发送', failed:'Windows 通知发送失败' };
   window.tickRecords = (container, records) => {
     container.replaceChildren(...records.map(record => {
       const row = document.createElement('li');
@@ -148,6 +150,9 @@
       time.dateTime = new Date(record.timeMs).toISOString();
       const detail = document.createElement('small');
       detail.textContent = '触发价 ' + format(record.price) + ' ' + record.pair.quote + (record.recovered ? ' · 恢复后检测到' : '');
+      if (record.delivery) detail.textContent += ' · ' + deliveryText[record.delivery];
+      row.tabIndex = -1;
+      if (container === history && row.dataset.record === activeRecord) row.setAttribute('aria-current','true');
       row.append(label,time,detail); return row;
     }));
   };
@@ -171,6 +176,18 @@
     window.tickViews.open(historyDialog);
     refreshHistory();
   });
+  async function acceptActivation() {
+    const key = await invoke('take_record_activation');
+    if (!key) return;
+    activeRecord = key.join('-');
+    window.tickViews.open(historyDialog);
+    await refreshHistory();
+    const selected = history.querySelector('[aria-current="true"]');
+    if (selected) { selected.scrollIntoView({block:'nearest'}); selected.focus({preventScroll:true}); }
+    else historyError.textContent = '这条记录已超出最近保存的历史范围。';
+  }
+  window.__TAURI__.event.listen('record-activation', acceptActivation).then(acceptActivation)
+    .catch(failure => { historyError.textContent = String(failure); });
   document.addEventListener('visibilitychange', refreshOpenDialogs);
   window.__TAURI__.event.listen('alerts-changed', refreshOpenDialogs)
     .catch((failure) => { error.textContent = String(failure); });

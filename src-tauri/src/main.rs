@@ -191,23 +191,27 @@ fn handle_quote(
 
 fn deliver_alerts(app: &tauri::AppHandle, records: &[Trigger]) {
     for item in records {
-        let kind = match item.kind {
-            RuleKind::Buy => "买入价提醒",
-            RuleKind::TakeProfit => "预计止盈价提醒",
+        let delivery = match desktop::notify(app, item) {
+            Ok(()) => crypto_coin_tool::store::Delivery::Sent,
+            Err(error) => {
+                eprintln!("Windows 通知提交失败：{error}");
+                crypto_coin_tool::store::Delivery::Failed
+            }
         };
-        let recovered = if item.recovered {
-            " · 恢复后检测到"
-        } else {
-            ""
-        };
-        let title = format!("{}/{} {kind}", item.pair.base, item.pair.quote);
-        let message = format!(
-            "目标 {} · 当前 {} {}{recovered}",
-            quotes::format_price(item.target),
-            quotes::format_price(item.price),
-            item.pair.quote
-        );
-        desktop::notify(app, &title, &message);
+        let store = app.state::<Mutex<Store>>();
+        let result = store.lock().unwrap().edit(|c| {
+            if let Some(record) = c
+                .history
+                .iter_mut()
+                .find(|r| r.rule_id == item.rule_id && r.time_ms == item.time_ms)
+            {
+                record.delivery = Some(delivery);
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            eprintln!("无法更新通知发送状态：{error}");
+        }
     }
     if !records.is_empty() {
         let _ = app.emit("alerts-changed", ());
@@ -266,10 +270,11 @@ fn main() {
         std::process::exit(2);
     }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .manage(desktop::Activation::default())
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            desktop::queue_activation(app, args);
             desktop::restore_window(app)
         }))
-        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             #[cfg(debug_assertions)]
             let acceptance = std::env::var_os("CRYPTO_COIN_TOOL_ACCEPTANCE").is_some();
@@ -290,6 +295,7 @@ fn main() {
             app.manage(market.clone());
             app.manage(Mutex::new(store));
             app.manage(Mutex::new(alerts::Submissions::default()));
+            desktop::queue_activation(app.handle(), std::env::args());
             widget_window::setup(app)?;
             desktop::setup_tray(app)?;
             if let Some(window) = app.get_webview_window("main") {
@@ -329,6 +335,7 @@ fn main() {
             edit_rule,
             preview_rule,
             alert_history,
+            desktop::take_record_activation,
             widget_window::window_settings,
             widget_window::set_window_settings,
             widget_window::set_panel,
