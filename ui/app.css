@@ -1,13 +1,18 @@
 :root {
   color-scheme: dark;
   font: 14px/1.5 system-ui, sans-serif;
-  background: #121820;
+  background: transparent;
   color: #f1f5f9;
 }
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-main { padding: 22px; }
+main {
+  min-height: 100vh;
+  padding: 15px 17px 17px;
+  background: #121820;
+  opacity: var(--widget-opacity, 1);
+}
 header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 header { margin-bottom: 17px; }
 h1 { margin: 0; font-size: 18px; }
@@ -89,3 +94,19 @@ dialog label { display: grid; gap: 4px; }
 #rule-preview { margin: 0; }
 #rule-preview:empty { display: none; }
 [hidden] { display: none !important; }
+.titlebar { margin-bottom: 12px; user-select: none; }
+.titlebar h1 { flex: 1; }
+.window-actions, .toolbar { display: flex; align-items: center; gap: 7px; }
+.window-actions button { width: 29px; height: 28px; padding: 0; font-size: 17px; }
+.toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-bottom: 13px;
+  color: #c6d1df;
+  font-size: 12px;
+}
+.toolbar label { display: inline-flex; align-items: center; gap: 4px; }
+.toolbar button { padding: 5px 8px; }
+.toolbar input { width: auto; margin: 0; accent-color: #77d9b5; }
+.toolbar input[type="range"] { width: 73px; padding: 0; }

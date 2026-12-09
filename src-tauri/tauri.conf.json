@@ -11,6 +11,9 @@
     "windows": [{
       "label": "main",
       "title": "Crypto Coin Tool",
+      "decorations": false,
+      "transparent": true,
+      "center": true,
       "width": 390,
       "height": 480,
       "minWidth": 320,

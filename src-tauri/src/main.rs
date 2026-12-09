@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
 mod desktop;
+mod widget_window;
 
 #[tauri::command]
 fn list_rules(store: tauri::State<'_, Mutex<Store>>, symbol: String) -> Vec<Rule> {
@@ -254,6 +255,7 @@ fn main() {
             market.set_pairs(&store.config().watchlist);
             app.manage(market.clone());
             app.manage(Mutex::new(store));
+            widget_window::setup(app)?;
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 market
@@ -280,7 +282,10 @@ fn main() {
             list_rules,
             edit_rule,
             preview_rule,
-            alert_history
+            alert_history,
+            widget_window::window_settings,
+            widget_window::set_window_settings,
+            widget_window::control_window
         ])
         .run(tauri::generate_context!())
         .expect("无法启动桌面应用");

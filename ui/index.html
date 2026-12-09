@@ -7,10 +7,23 @@
   <link rel="stylesheet" href="app.css">
   <script src="watchlist.js" defer></script>
   <script src="alerts.js" defer></script>
+  <script src="window.js" defer></script>
 </head>
 <body>
   <main>
-    <header><h1>自选行情</h1><button id="open-history" type="button">提醒记录</button></header>
+    <header class="titlebar" data-tauri-drag-region>
+      <h1 data-tauri-drag-region>自选行情</h1>
+      <div class="window-actions">
+        <button id="minimize-window" type="button" aria-label="最小化" title="最小化">−</button>
+        <button id="exit-window" type="button" aria-label="退出应用" title="退出应用">×</button>
+      </div>
+    </header>
+    <div class="toolbar">
+      <label><input id="keep-on-top" type="checkbox"> 置顶</label>
+      <label for="opacity">不透明度 <input id="opacity" type="range" min="45" max="100" value="100"></label>
+      <button id="open-history" type="button">提醒记录</button>
+    </div>
+    <p id="window-error" class="error" role="alert"></p>
     <label class="sr-only" for="market-search">搜索现货交易对</label>
     <input id="market-search" type="search" placeholder="搜索交易对，如 BTC" autocomplete="off">
     <ul id="search-results" aria-label="搜索结果"></ul>
