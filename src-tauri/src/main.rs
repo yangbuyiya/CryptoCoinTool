@@ -15,7 +15,6 @@ use tokio::sync::Notify;
 #[cfg(debug_assertions)]
 mod acceptance;
 mod desktop;
-#[cfg(windows)]
 mod taskbar_preview;
 mod widget_window;
 
@@ -237,7 +236,7 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
             let title = quotes::summary(&rows, desktop::APP_TITLE);
             if title != previous_title {
                 if let Err(error) = desktop::update_summary(&app, &title) {
-                    eprintln!("无法更新系统栏行情：{error}");
+                    eprintln!("无法更新任务栏行情：{error}");
                 } else {
                     previous_title = title;
                 }
@@ -293,7 +292,6 @@ fn main() {
             app.manage(market.clone());
             app.manage(Mutex::new(store));
             widget_window::setup(app)?;
-            #[cfg(windows)]
             if let Some(window) = app.get_webview_window("main") {
                 if let Err(error) = taskbar_preview::install(&window) {
                     eprintln!("无法启用任务栏报价缩略图：{error}");
@@ -309,9 +307,6 @@ fn main() {
                     })
                     .await;
             });
-            #[cfg(target_os = "macos")]
-            desktop::install_menu_bar(app)?;
-            #[cfg(not(target_os = "macos"))]
             desktop::update_summary(app.handle(), desktop::APP_TITLE)?;
             let quote_refresh = Arc::new(Notify::new());
             app.manage(quote_refresh.clone());

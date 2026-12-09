@@ -4,14 +4,12 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const [mode, application, savedProfile] = process.argv.slice(2)
-if (!['simulated', 'live'].includes(mode) || !application) {
-  console.error('用法：node scripts/desktop-acceptance.mjs <simulated|live> <调试安装版 .app 或 .exe> [测试目录]')
+if (!['simulated', 'live'].includes(mode) || !application?.toLowerCase().endsWith('.exe')) {
+  console.error('用法：node scripts/desktop-acceptance.mjs <simulated|live> <Windows 调试安装版 .exe> [测试目录]')
   process.exit(2)
 }
 
-const executable = application.endsWith('.app')
-  ? join(resolve(application), 'Contents', 'MacOS', 'crypto-coin-tool')
-  : resolve(application)
+const executable = resolve(application)
 await access(executable)
 
 const profile = savedProfile ? resolve(savedProfile) : await mkdtemp(join(tmpdir(), 'crypto-coin-tool-qa-'))

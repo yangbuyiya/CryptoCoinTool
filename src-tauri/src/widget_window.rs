@@ -1,10 +1,7 @@
 use crypto_coin_tool::store::{Store, WindowSettings};
 use serde::Deserialize;
 use std::{sync::Mutex, time::Duration};
-use tauri::{
-    App, AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalRect,
-    Position, State, WebviewWindow, WindowEvent,
-};
+use tauri::{App, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
 
 const MIN_OPACITY: u8 = 45;
 
@@ -63,26 +60,33 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     };
     let settings = window_settings(app.state());
     window.set_always_on_top(settings.always_on_top)?;
-    let macos = cfg!(target_os = "macos");
-    let saved = saved_position(&settings, macos);
-    if let Some(saved) = saved {
+    if let Some(saved) = settings.position {
         let logical_size = window
             .outer_size()?
             .to_logical::<f64>(window.scale_factor()?);
-        let screens: Vec<_> = window
-            .available_monitors()?
+        let monitors = window.available_monitors()?;
+        let place_on = |monitor: &tauri::Monitor, keep_monitor| {
+            let size = logical_size.to_physical::<u32>(monitor.scale_factor());
+            let area = monitor.work_area();
+            fit_window(
+                saved,
+                [size.width, size.height],
+                [area.position.x, area.position.y],
+                [area.size.width, area.size.height],
+                keep_monitor,
+            )
+        };
+        let position = monitors
             .iter()
-            .map(|monitor| Screen {
-                bounds: PhysicalRect {
-                    position: *monitor.position(),
-                    size: *monitor.size(),
-                },
-                work_area: *monitor.work_area(),
-                scale: monitor.scale_factor(),
+            .find(|monitor| {
+                let origin = monitor.position();
+                let size = monitor.size();
+                contains_point(saved, [origin.x, origin.y], [size.width, size.height])
             })
-            .collect();
-        if let Some(position) = restored_position(saved, logical_size, &screens, macos) {
-            window.set_position(position)?;
+            .and_then(|monitor| place_on(monitor, true))
+            .or_else(|| monitors.iter().find_map(|monitor| place_on(monitor, false)));
+        if let Some([x, y]) = position {
+            window.set_position(PhysicalPosition::new(x, y))?;
         } else {
             window.center()?;
         }
@@ -112,99 +116,24 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn save_current_position(window: &WebviewWindow) {
+fn save_current_position(window: &WebviewWindow) {
     if window.is_minimized().unwrap_or(true) {
         return;
     }
-    if let Ok(position) = window.outer_position() {
-        if position.x <= -30_000 || position.y <= -30_000 {
-            return;
-        }
-        let logical_position = if cfg!(target_os = "macos") {
-            window.scale_factor().ok().map(|scale| {
-                let logical = position.to_logical::<i32>(scale);
-                [logical.x, logical.y]
-            })
-        } else {
-            None
-        };
-        save_position(
-            window.app_handle(),
-            [position.x, position.y],
-            logical_position,
-        );
+    let Ok(position) = window.outer_position() else {
+        return;
+    };
+    if position.x <= -30_000 || position.y <= -30_000 {
+        return;
     }
-}
-
-fn save_position(app: &AppHandle, position: [i32; 2], logical_position: Option<[i32; 2]>) {
-    let state = app.state::<Mutex<Store>>();
+    let state = window.state::<Mutex<Store>>();
     let result = state.lock().unwrap().edit(|config| {
-        config.window.position = Some(position);
-        config.window.logical_position = logical_position;
+        config.window.position = Some([position.x, position.y]);
         Ok(())
     });
     if let Err(error) = result {
         eprintln!("无法保存窗口位置：{error}");
     }
-}
-
-fn saved_position(settings: &WindowSettings, macos: bool) -> Option<Position> {
-    if macos {
-        if let Some([x, y]) = settings.logical_position {
-            return Some(LogicalPosition::new(f64::from(x), f64::from(y)).into());
-        }
-    }
-    settings
-        .position
-        .map(|[x, y]| PhysicalPosition::new(x, y).into())
-}
-
-struct Screen {
-    bounds: PhysicalRect<i32, u32>,
-    work_area: PhysicalRect<i32, u32>,
-    scale: f64,
-}
-
-fn restored_position(
-    saved: Position,
-    logical_size: LogicalSize<f64>,
-    screens: &[Screen],
-    macos: bool,
-) -> Option<Position> {
-    let place_on = |screen: &Screen, keep_screen| {
-        let saved = saved.to_physical::<i32>(screen.scale);
-        let size = logical_size.to_physical::<u32>(screen.scale);
-        let area = &screen.work_area;
-        let [x, y] = fit_window(
-            [saved.x, saved.y],
-            [size.width, size.height],
-            [area.position.x, area.position.y],
-            [area.size.width, area.size.height],
-            keep_screen,
-        )?;
-        let position = PhysicalPosition::new(x, y);
-        // AppKit uses desktop points. Tao converts a physical argument using the
-        // window's current screen, which can differ from the chosen screen.
-        Some(if macos {
-            position.to_logical::<f64>(screen.scale).into()
-        } else {
-            position.into()
-        })
-    };
-    screens
-        .iter()
-        .find(|screen| {
-            let saved = saved.to_physical::<i32>(screen.scale);
-            let origin = screen.bounds.position;
-            let size = screen.bounds.size;
-            contains_point(
-                [saved.x, saved.y],
-                [origin.x, origin.y],
-                [size.width, size.height],
-            )
-        })
-        .and_then(|screen| place_on(screen, true))
-        .or_else(|| screens.iter().find_map(|screen| place_on(screen, false)))
 }
 
 fn contains_point(point: [i32; 2], origin: [i32; 2], size: [u32; 2]) -> bool {
@@ -236,64 +165,8 @@ fn fit_window(
 
 #[cfg(test)]
 mod tests {
-    use super::{contains_point, fit_window, restored_position, saved_position, Screen};
-    use crypto_coin_tool::store::WindowSettings;
-    use tauri::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalRect, PhysicalSize};
-
-    #[test]
-    fn restores_macos_points_on_the_original_screen_when_pixel_bounds_overlap() {
-        let retina_bounds = PhysicalRect {
-            position: PhysicalPosition::new(0, 0),
-            size: PhysicalSize::new(2880, 1800),
-        };
-        let external_bounds = PhysicalRect {
-            position: PhysicalPosition::new(1440, 0),
-            size: PhysicalSize::new(1920, 1080),
-        };
-        let screens = [
-            Screen {
-                bounds: retina_bounds,
-                work_area: retina_bounds,
-                scale: 2.0,
-            },
-            Screen {
-                bounds: external_bounds,
-                work_area: external_bounds,
-                scale: 1.0,
-            },
-        ];
-        let settings = WindowSettings {
-            position: Some([1600, 120]),
-            logical_position: Some([1600, 120]),
-            ..WindowSettings::default()
-        };
-        let window = LogicalSize::new(390.0, 480.0);
-        let saved = saved_position(&settings, true).unwrap();
-        assert_eq!(
-            restored_position(saved, window, &screens, true),
-            Some(LogicalPosition::new(1600.0, 120.0).into())
-        );
-        assert_eq!(restored_position(saved, window, &screens[..1], true), None);
-    }
-
-    #[test]
-    fn converts_legacy_macos_pixels_with_the_destination_scale() {
-        let bounds = PhysicalRect {
-            position: PhysicalPosition::new(3840, 0),
-            size: PhysicalSize::new(2880, 1800),
-        };
-        let screen = Screen {
-            bounds,
-            work_area: bounds,
-            scale: 2.0,
-        };
-        let settings: WindowSettings = serde_json::from_str(r#"{"position":[4200,240]}"#).unwrap();
-        let saved = saved_position(&settings, true).unwrap();
-        assert_eq!(
-            restored_position(saved, LogicalSize::new(390.0, 480.0), &[screen], true),
-            Some(LogicalPosition::new(2100.0, 120.0).into())
-        );
-    }
+    use super::{contains_point, fit_window};
+    use tauri::LogicalSize;
 
     #[test]
     fn restores_negative_monitor_positions_and_clamps_edges() {
