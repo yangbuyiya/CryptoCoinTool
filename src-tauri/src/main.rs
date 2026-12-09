@@ -1,11 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use crypto_coin_tool::{
+    market::Market,
     store::{Pair, Store},
     watchlist::{self, WatchlistEdit},
 };
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
 mod desktop;
@@ -16,17 +17,26 @@ fn list_watchlist(store: tauri::State<'_, Mutex<Store>>) -> Vec<Pair> {
 }
 
 #[tauri::command]
-fn search_pairs(query: String) -> Vec<Pair> {
-    watchlist::search(&watchlist::demo_catalog(), &query)
+async fn search_pairs(
+    market: tauri::State<'_, Arc<Market>>,
+    query: String,
+) -> Result<Vec<Pair>, String> {
+    Ok(watchlist::search(market.catalog().await?, &query))
 }
 
 #[tauri::command]
-fn edit_watchlist(
+async fn edit_watchlist(
+    market: tauri::State<'_, Arc<Market>>,
     store: tauri::State<'_, Mutex<Store>>,
     edit: WatchlistEdit,
 ) -> Result<Vec<Pair>, String> {
+    let catalog = match &edit {
+        WatchlistEdit::Add { .. } => market.catalog().await?,
+        _ => &[],
+    };
     let mut store = store.lock().unwrap();
-    store.edit(|config| watchlist::apply(config, &watchlist::demo_catalog(), edit))?;
+    store.edit(|config| watchlist::apply(config, catalog, edit))?;
+    market.set_pairs(&store.config().watchlist);
     Ok(store.config().watchlist.clone())
 }
 
@@ -87,7 +97,14 @@ fn main() {
             let settings = std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG")
                 .map(std::path::PathBuf::from)
                 .unwrap_or(settings);
-            app.manage(Mutex::new(Store::open(settings)?));
+            let store = Store::open(settings)?;
+            let demo =
+                cfg!(debug_assertions) && std::env::var_os("CRYPTO_COIN_TOOL_DEMO").is_some();
+            let market = Arc::new(Market::new(demo)?);
+            market.set_pairs(&store.config().watchlist);
+            app.manage(market.clone());
+            app.manage(Mutex::new(store));
+            tauri::async_runtime::spawn(async move { market.run(|_| {}).await });
             #[cfg(target_os = "macos")]
             desktop::install_menu_bar(app)?;
             #[cfg(not(target_os = "macos"))]
