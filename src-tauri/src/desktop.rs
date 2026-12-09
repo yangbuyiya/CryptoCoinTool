@@ -1,7 +1,7 @@
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-pub const APP_TITLE: &str = "Crypto Coin Tool";
+pub const APP_TITLE: &str = "刻度 TICK";
 
 pub fn restore_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {

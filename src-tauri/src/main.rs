@@ -241,6 +241,7 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
             let Some(window) = app.get_webview_window("main") else {
                 break;
             };
+            taskbar_preview::update(&window, &rows);
             if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true) {
                 if previous_visible_rows.as_ref() != Some(&rows)
                     && window.emit("quotes", &rows).is_ok()

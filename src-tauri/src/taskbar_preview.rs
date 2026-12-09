@@ -1,4 +1,126 @@
+use chrono::{Local, TimeZone};
+use crypto_coin_tool::{market::Market, quotes::Row};
 use std::{cell::Cell, io, ptr, slice};
+use std::{
+    cell::RefCell,
+    sync::{Arc, Mutex},
+};
+use tauri::Manager;
+use windows::Win32::{
+    Foundation::HWND as ShellHwnd,
+    System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
+    UI::{
+        Shell::{
+            ITaskbarList3, TaskbarList, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THB_FLAGS,
+            THB_ICON, THB_TOOLTIP, THUMBBUTTON,
+        },
+        WindowsAndMessaging::HICON as ShellIcon,
+    },
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateIcon, DestroyIcon, PostMessageW, RegisterWindowMessageW, WM_APP, WM_COMMAND,
+};
+
+#[derive(Clone, Default, PartialEq)]
+struct Preview {
+    first: Option<Row>,
+    count: usize,
+}
+static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
+    first: None,
+    count: 0,
+});
+const REFRESH_PREVIEW: u32 = WM_APP + 73;
+const RETRY_ID: u32 = 41;
+
+struct Toolbar {
+    api: ITaskbarList3,
+    icon: ShellIcon,
+    visible: bool,
+}
+impl Drop for Toolbar {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyIcon(self.icon.0);
+        }
+    }
+}
+thread_local! {
+    static TOOLBAR: RefCell<Option<Toolbar>> = const { RefCell::new(None) };
+    static MARKET: RefCell<Option<Arc<Market>>> = const { RefCell::new(None) };
+    static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
+}
+
+pub fn update(window: &tauri::WebviewWindow, rows: &[Row]) {
+    let data = Preview {
+        first: rows.first().cloned(),
+        count: rows.len(),
+    };
+    let mut current = PREVIEW.lock().unwrap();
+    if *current == data {
+        return;
+    }
+    *current = data;
+    if let Ok(hwnd) = window.hwnd() {
+        unsafe {
+            PostMessageW(hwnd.0, REFRESH_PREVIEW, 0, 0);
+        }
+    }
+}
+
+fn retry_icon() -> ShellIcon {
+    let pattern: [u16; 16] = [
+        0, 0x07c0, 0x1ff0, 0x3838, 0x300c, 0x600e, 0x600f, 0x003f, 0x001e, 0x000c, 0x6000, 0x300c,
+        0x3838, 0x1ff0, 0x07c0, 0,
+    ];
+    let xor: Vec<u8> = pattern.iter().flat_map(|v| v.to_be_bytes()).collect();
+    let mask: Vec<u8> = xor.iter().map(|v| !v).collect();
+    ShellIcon(unsafe { CreateIcon(ptr::null_mut(), 16, 16, 1, 1, mask.as_ptr(), xor.as_ptr()) })
+}
+
+fn refresh_toolbar(hwnd: HWND, stale: bool) {
+    TOOLBAR.with_borrow_mut(|slot| unsafe {
+        let mut btn = THUMBBUTTON {
+            dwMask: THB_FLAGS | THB_TOOLTIP | THB_ICON,
+            iId: RETRY_ID,
+            dwFlags: if stale { THBF_ENABLED } else { THBF_HIDDEN },
+            ..Default::default()
+        };
+        let mut tip = [0_u16; 260];
+        for (to, from) in tip.iter_mut().zip("重试行情连接".encode_utf16()) {
+            *to = from;
+        }
+        btn.szTip = tip;
+        if let Some(bar) = slot {
+            if bar.visible != stale {
+                btn.hIcon = bar.icon;
+                if bar
+                    .api
+                    .ThumbBarUpdateButtons(ShellHwnd(hwnd), &[btn])
+                    .is_ok()
+                {
+                    bar.visible = stale;
+                }
+            }
+        } else if let Ok(api) =
+            CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER)
+        {
+            if api.HrInit().is_err() {
+                return;
+            }
+            let bar = Toolbar {
+                api,
+                icon: retry_icon(),
+                visible: stale,
+            };
+            btn.hIcon = bar.icon;
+            if bar.api.ThumbBarAddButtons(ShellHwnd(hwnd), &[btn]).is_ok() {
+                *slot = Some(bar);
+            }
+        }
+    });
+}
+
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::{
@@ -9,22 +131,21 @@ use windows_sys::Win32::{
         Gdi::{
             CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
             GdiFlush, SelectObject, SetBkMode, SetTextColor, ANTIALIASED_QUALITY, BITMAPINFO,
-            BI_RGB, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_NOPREFIX,
-            DT_WORDBREAK, FW_SEMIBOLD, HBITMAP, HDC, TRANSPARENT,
+            BI_RGB, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_LEFT, DT_NOPREFIX,
+            DT_RIGHT, DT_SINGLELINE, FW_SEMIBOLD, HBITMAP, HDC, TRANSPARENT,
         },
     },
     UI::{
         HiDpi::GetDpiForWindow,
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            GetWindowTextW, SIZE_MINIMIZED, WM_DWMSENDICONICTHUMBNAIL, WM_NCDESTROY, WM_SETTEXT,
-            WM_SIZE,
+            SIZE_MINIMIZED, WM_DWMSENDICONICTHUMBNAIL, WM_NCDESTROY, WM_SETTEXT, WM_SIZE,
         },
     },
 };
 
 const SUBCLASS: usize = 1;
-const TEXT_FLAGS: u32 = DT_CENTER | DT_NOPREFIX | DT_WORDBREAK;
+const TEXT_FLAGS: u32 = DT_NOPREFIX | DT_SINGLELINE;
 
 // Only the main window installs this callback, on its owning UI thread.
 thread_local! {
@@ -33,6 +154,9 @@ thread_local! {
 
 pub fn install(window: &tauri::WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
     let hwnd = window.hwnd()?.0;
+    MARKET.with_borrow_mut(|m| *m = Some(window.state::<Arc<Market>>().inner().clone()));
+    let message: Vec<_> = "TaskbarButtonCreated\0".encode_utf16().collect();
+    TASKBAR_CREATED.set(unsafe { RegisterWindowMessageW(message.as_ptr()) });
     // setup runs on the UI thread, which owns this HWND and dispatches its messages.
     if unsafe { SetWindowSubclass(hwnd, Some(window_message), SUBCLASS, 0) } == 0 {
         return Err(io::Error::other("无法安装任务栏预览回调").into());
@@ -50,17 +174,59 @@ unsafe extern "system" fn window_message(
 ) -> LRESULT {
     // For WM_SETTEXT, read the title only after the original window procedure has applied it.
     unsafe {
+        if msg == TASKBAR_CREATED.get() && msg != 0 {
+            TOOLBAR.with_borrow_mut(|slot| *slot = None);
+            refresh_toolbar(
+                hwnd,
+                PREVIEW
+                    .lock()
+                    .unwrap()
+                    .first
+                    .as_ref()
+                    .is_some_and(|r| r.stale),
+            );
+        }
+        if msg == REFRESH_PREVIEW {
+            if ICONIC.get() {
+                refresh_toolbar(
+                    hwnd,
+                    PREVIEW
+                        .lock()
+                        .unwrap()
+                        .first
+                        .as_ref()
+                        .is_some_and(|r| r.stale),
+                );
+                let _ = DwmInvalidateIconicBitmaps(hwnd);
+            }
+            return 0;
+        }
+        if msg == WM_COMMAND
+            && wparam as u32 & 0xffff == RETRY_ID
+            && (wparam >> 16) as u32 == THBN_CLICKED
+        {
+            MARKET.with_borrow(|m| {
+                if let Some(m) = m {
+                    m.retry();
+                }
+            });
+            return 0;
+        }
         if msg == WM_DWMSENDICONICTHUMBNAIL && ICONIC.get() {
-            let mut title = [0_u16; 256];
-            let len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32);
-            let max_size = thumbnail_bounds(lparam);
-            if len > 0 {
-                if let Some(bitmap) =
-                    render(&title[..len as usize], max_size, GetDpiForWindow(hwnd))
-                {
-                    if DwmSetIconicThumbnail(hwnd, bitmap.0, 0) >= 0 {
-                        return 0;
+            let data = PREVIEW.lock().unwrap().clone();
+            if let Some(bitmap) = render(&data, thumbnail_bounds(lparam), GetDpiForWindow(hwnd)) {
+                if DwmSetIconicThumbnail(hwnd, bitmap.0, 0) >= 0 {
+                    #[cfg(debug_assertions)]
+                    if let Some(config) = std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG")
+                        .filter(|_| std::env::var_os("CRYPTO_COIN_TOOL_TRACE_PREVIEW").is_some())
+                    {
+                        let path =
+                            std::path::PathBuf::from(config).with_file_name("taskbar-preview.json");
+                        let toolbar = TOOLBAR.with_borrow(|s| s.as_ref().map(|b| b.visible));
+                        let trace = serde_json::json!({"first": data.first, "count":data.count, "bounds":thumbnail_bounds(lparam),"dpi":GetDpiForWindow(hwnd),"retry":toolbar});
+                        let _ = std::fs::write(path, trace.to_string());
                     }
+                    return 0;
                 }
             }
             // Let the system provide its normal thumbnail if this request cannot be rendered.
@@ -70,6 +236,8 @@ unsafe extern "system" fn window_message(
         }
         if msg == WM_NCDESTROY {
             ICONIC.set(false);
+            TOOLBAR.with_borrow_mut(|s| *s = None);
+            MARKET.with_borrow_mut(|m| *m = None);
             RemoveWindowSubclass(hwnd, Some(window_message), subclass);
         }
         let result = DefSubclassProc(hwnd, msg, wparam, lparam);
@@ -79,6 +247,17 @@ unsafe extern "system" fn window_message(
                 if minimized != ICONIC.get() {
                     let enabled = set_iconic(hwnd, minimized);
                     ICONIC.set(minimized && enabled);
+                    if minimized {
+                        refresh_toolbar(
+                            hwnd,
+                            PREVIEW
+                                .lock()
+                                .unwrap()
+                                .first
+                                .as_ref()
+                                .is_some_and(|r| r.stale),
+                        );
+                    }
                     let _ = DwmInvalidateIconicBitmaps(hwnd);
                 }
             }
@@ -124,10 +303,10 @@ impl Drop for MemoryDc {
     }
 }
 
-fn render(title: &[u16], max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
+fn render(data: &Preview, max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
     let scale = |value| value * dpi.clamp(96, 384) / 96;
-    let width = scale(320).min(max_size[0]) as i32;
-    let height = scale(100).min(max_size[1]) as i32;
+    let width = scale(312).min(max_size[0]) as i32;
+    let height = scale(152).min(max_size[1]) as i32;
     let pad = scale(10).min(width.min(height) as u32 / 8) as i32;
     if width < 35 || height < 22 {
         return None;
@@ -168,17 +347,116 @@ fn render(title: &[u16], max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
         slice::from_raw_parts_mut(bits.cast::<u8>(), len)
             .as_chunks_mut::<4>()
             .0
-            .fill([32, 24, 18, 255]);
+            .fill([45, 34, 30, 255]);
 
         SetBkMode(dc.0, TRANSPARENT as i32);
-        SetTextColor(dc.0, 0x00f9f5f1);
-        let content = RECT {
-            left: pad,
-            top: pad,
-            right: width - pad,
-            bottom: height - pad,
-        };
-        let drawn = draw_fitted(dc.0, title, content, scale(22) as i32);
+        let line =
+            |text: &str, left: i32, top: i32, right: i32, bottom: i32, size: i32, align, color| {
+                let at = |p: i32| p * height / 152;
+                let bounds = RECT {
+                    left,
+                    top: at(top),
+                    right,
+                    bottom: at(bottom),
+                };
+                SetTextColor(dc.0, color);
+                let wide: Vec<_> = text.encode_utf16().collect();
+                draw_fitted(dc.0, &wide, bounds, at(size).max(8), align)
+            };
+        let fg = 0x00f4edeb;
+        let muted = 0x00a79a95;
+        let amber = 0x0042b4ff;
+        let x = width - pad;
+        if let Some(row) = &data.first {
+            let fresh = if row.stale {
+                "行情已过期 · 非实时"
+            } else if row.price.is_none() {
+                "等待报价"
+            } else {
+                "实时"
+            };
+            line(
+                &format!("刻度 TICK    {fresh} · 自选 {}", data.count),
+                pad,
+                4,
+                x,
+                24,
+                10,
+                DT_LEFT,
+                if row.stale { amber } else { muted },
+            );
+            line(
+                &format!("{} / USDT", row.base),
+                pad,
+                29,
+                x,
+                51,
+                12,
+                DT_LEFT,
+                fg,
+            );
+            line(
+                row.price.as_deref().unwrap_or("等待报价…"),
+                pad,
+                51,
+                x,
+                88,
+                25,
+                DT_RIGHT,
+                fg,
+            );
+            let change = row.change.as_deref().unwrap_or("—").replace('-', "−");
+            let tone = if row.stale || row.change.is_none() || change == "+0.00%" {
+                muted
+            } else if row.negative {
+                0x009aa626
+            } else {
+                0x005053ef
+            };
+            line(&change, pad, 88, x, 110, 14, DT_RIGHT, tone);
+            let time = row
+                .time_ms
+                .and_then(|ms| Local.timestamp_millis_opt(ms as i64).single())
+                .map(|t| t.format("%H:%M:%S").to_string())
+                .unwrap_or_else(|| "—".into());
+            line(
+                &format!("24h 涨跌 · USDT     更新于 {time}"),
+                pad,
+                112,
+                x,
+                132,
+                10,
+                DT_LEFT,
+                muted,
+            );
+            line(
+                if row.stale {
+                    "保留最后价 · 提醒暂停"
+                } else {
+                    "点击任务栏图标恢复小窗"
+                },
+                pad,
+                131,
+                x,
+                150,
+                10,
+                DT_LEFT,
+                if row.stale { amber } else { muted },
+            );
+        } else {
+            line("刻度 TICK", pad, 8, x, 43, 14, DT_LEFT, fg);
+            line("还没有自选币种", pad, 44, x, 101, 18, DT_CENTER, fg);
+            line(
+                "点击任务栏图标添加币种",
+                pad,
+                107,
+                x,
+                145,
+                11,
+                DT_CENTER,
+                muted,
+            );
+        }
         SelectObject(dc.0, previous);
         GdiFlush();
         for pixel in slice::from_raw_parts_mut(bits.cast::<u8>(), len)
@@ -187,14 +465,14 @@ fn render(title: &[u16], max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
         {
             pixel[3] = 255;
         }
-        drawn.then_some(bitmap)
+        Some(bitmap)
     }
 }
 
-fn draw_fitted(dc: HDC, title: &[u16], content: RECT, max_font: i32) -> bool {
+fn draw_fitted(dc: HDC, title: &[u16], content: RECT, max_font: i32, align: u32) -> bool {
     let face: Vec<_> = "Segoe UI\0".encode_utf16().collect();
     let length = title.len() as i32;
-    for px in (10..=max_font).rev().step_by(2) {
+    for px in (5..=max_font).rev() {
         unsafe {
             let font = CreateFontW(
                 -px,
@@ -234,7 +512,7 @@ fn draw_fitted(dc: HDC, title: &[u16], content: RECT, max_font: i32) -> bool {
             let drawn = if fits {
                 let mut aligned = content;
                 aligned.top += (available_height - text_height) / 2;
-                DrawTextW(dc, title.as_ptr(), length, &mut aligned, TEXT_FLAGS) > 0
+                DrawTextW(dc, title.as_ptr(), length, &mut aligned, TEXT_FLAGS | align) > 0
             } else {
                 false
             };
@@ -255,12 +533,22 @@ mod tests {
 
     #[test]
     fn preview_fits_dwm_limits_at_standard_and_high_dpi() {
-        let title: Vec<_> = "BTC 123,456.789123 +23.45% · 已过期"
-            .encode_utf16()
-            .collect();
+        let preview = Preview {
+            first: Some(Row {
+                symbol: "SHIBUSDT".into(),
+                base: "SHIB".into(),
+                price: Some("0.00000001234567".into()),
+                change: Some("-23.45%".into()),
+                negative: true,
+                stale: true,
+                time_ms: Some(1000),
+                connection: crypto_coin_tool::market::Connection::Offline,
+            }),
+            count: 3,
+        };
         for (dpi, width, height) in [(96, 150, 94), (144, 225, 141), (192, 300, 188)] {
             let bounds = thumbnail_bounds(((width << 16) | height) as isize);
-            let bitmap = render(&title, bounds, dpi).expect("完整报价应可渲染");
+            let bitmap = render(&preview, bounds, dpi).expect("完整报价应可渲染");
             let mut size = BITMAP::default();
             unsafe {
                 assert_ne!(
@@ -306,7 +594,7 @@ mod tests {
         let mut statuses = Vec::new();
         for dpi in [96, 144, 192] {
             // Without a shell thumbnail request DWM uses its default size limit.
-            let image = render(&title[..title.len() - 1], [150, 94], dpi).unwrap();
+            let image = render(&Preview::default(), [150, 94], dpi).unwrap();
             statuses.push(unsafe { DwmSetIconicThumbnail(window, image.0, 0) });
             unsafe { DwmInvalidateIconicBitmaps(window) };
         }
