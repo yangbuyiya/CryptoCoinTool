@@ -1,4 +1,4 @@
-use crate::store::{Config, Exchange, Pair};
+use crate::store::{Config, Exchange, Pair, RuleStatus};
 use serde::Deserialize;
 
 pub fn demo_catalog() -> Vec<Pair> {
@@ -66,7 +66,10 @@ pub fn apply(config: &mut Config, catalog: &[Pair], edit: WatchlistEdit) -> Resu
         }
         WatchlistEdit::Remove { symbol } => {
             let index = position(config, &symbol)?;
-            config.watchlist.remove(index);
+            let pair = config.watchlist.remove(index);
+            for rule in config.rules.iter_mut().filter(|rule| rule.pair == pair) {
+                rule.status = RuleStatus::Paused;
+            }
         }
     }
     Ok(())
@@ -134,5 +137,91 @@ mod tests {
             })
             .unwrap();
         assert_eq!(restored.config().watchlist, [catalog[0].clone()]);
+    }
+
+    #[test]
+    fn removal_atomically_pauses_rules_and_readding_does_not_enable_them() {
+        use crate::{alerts, market::Quote, store::RuleKind};
+        use rust_decimal::Decimal;
+
+        let catalog = demo_catalog();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let mut store = Store::open(file.clone()).unwrap();
+        let add = |config: &mut Config| {
+            apply(
+                config,
+                &catalog,
+                WatchlistEdit::Add {
+                    symbol: "BTCUSDT".into(),
+                },
+            )
+        };
+        let remove = |config: &mut Config| {
+            apply(
+                config,
+                &catalog,
+                WatchlistEdit::Remove {
+                    symbol: "BTCUSDT".into(),
+                },
+            )
+        };
+        store.edit(add).unwrap();
+        store
+            .edit(|config| {
+                alerts::apply(
+                    config,
+                    alerts::Edit::Add {
+                        symbol: "BTCUSDT".into(),
+                        kind: RuleKind::Buy,
+                        target: "65000".into(),
+                    },
+                )
+            })
+            .unwrap();
+        let backup = dir.path().join("backup.json");
+        std::fs::rename(&file, &backup).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(store.edit(remove).is_err());
+        assert_eq!(store.config().watchlist.len(), 1);
+        assert_eq!(store.config().rules[0].status, RuleStatus::Enabled);
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::rename(&backup, &file).unwrap();
+        store.edit(remove).unwrap();
+        let quote = Quote {
+            symbol: "BTCUSDT".into(),
+            price: Decimal::new(64900, 0),
+            change: None,
+            time_ms: 1000,
+        };
+        assert!(store
+            .edit(|c| Ok(alerts::record_matches(c, &quote, 1000, false, None)))
+            .unwrap()
+            .is_empty());
+        let mut reopened = Store::open(file).unwrap();
+        reopened.edit(add).unwrap();
+        assert_eq!(reopened.config().rules[0].status, RuleStatus::Paused);
+        assert!(reopened
+            .edit(|c| Ok(alerts::record_matches(c, &quote, 1000, false, None)))
+            .unwrap()
+            .is_empty());
+        reopened
+            .edit(|c| {
+                alerts::apply(
+                    c,
+                    alerts::Edit::SetEnabled {
+                        id: 1,
+                        enabled: true,
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(
+            reopened
+                .edit(|c| Ok(alerts::record_matches(c, &quote, 1000, false, None)))
+                .unwrap()
+                .len(),
+            1
+        );
     }
 }

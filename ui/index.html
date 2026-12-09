@@ -40,6 +40,15 @@
     </form>
     <p id="rule-error" class="error" role="alert"></p>
   </dialog>
+  <dialog id="remove-dialog" aria-labelledby="remove-heading">
+    <header><h2 id="remove-heading">移出自选</h2></header>
+    <p id="remove-message"></p>
+    <p id="remove-error" class="error" role="alert"></p>
+    <div class="form-actions">
+      <button id="cancel-remove" type="button" autofocus>取消</button>
+      <button id="confirm-remove" type="button">确认移出</button>
+    </div>
+  </dialog>
   <dialog id="history-dialog" aria-labelledby="history-heading">
     <header><h2 id="history-heading">提醒记录</h2><button id="close-history" type="button">完成</button></header>
     <ol id="history" aria-label="最近触发记录"></ol>

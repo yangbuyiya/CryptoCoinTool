@@ -5,6 +5,11 @@
   const list = document.querySelector('#watchlist');
   const empty = document.querySelector('#watchlist-empty');
   const error = document.querySelector('#watchlist-error');
+  const removeDialog = document.querySelector('#remove-dialog');
+  const removeMessage = document.querySelector('#remove-message');
+  const removeError = document.querySelector('#remove-error');
+  const confirmRemove = document.querySelector('#confirm-remove');
+  let pendingRemoval;
   let searchVersion = 0;
   let searchTimer;
   let saving = false;
@@ -34,10 +39,31 @@
         results.replaceChildren();
         search.focus();
       }
+      return true;
     } catch (failure) {
       error.textContent = String(failure);
     } finally {
       saving = false;
+    }
+  }
+
+  async function askToRemove(pair) {
+    const selection = { pair };
+    pendingRemoval = selection;
+    removeMessage.textContent = '正在读取提醒配置…';
+    removeError.textContent = '';
+    confirmRemove.disabled = true;
+    removeDialog.showModal();
+    try {
+      const rules = await invoke('list_rules', { symbol: pair.symbol });
+      if (pendingRemoval !== selection) return;
+      const count = rules.length;
+      removeMessage.textContent = count
+        ? `移出 ${name(pair)} 后将暂停它的 ${count} 条提醒。提醒配置和记录会保留。`
+        : `${name(pair)} 当前有 0 条提醒，确认移出自选？`;
+      confirmRemove.disabled = false;
+    } catch (failure) {
+      if (pendingRemoval === selection) removeError.textContent = String(failure);
     }
   }
 
@@ -57,7 +83,7 @@
       up.disabled = index === 0;
       down.disabled = index === pairs.length - 1;
       const alerts = button('提醒', () => window.dispatchEvent(new CustomEvent('edit-alerts', { detail: pair })), `${name(pair)} 价格提醒`);
-      actions.append(up, down, alerts, button('移除', () => edit({ type: 'remove', symbol: pair.symbol }), `移除 ${name(pair)}`));
+      actions.append(up, down, alerts, button('移除', () => askToRemove(pair), `移除 ${name(pair)}`));
       const numbers = document.createElement('div');
       numbers.className = 'numbers';
       const price = document.createElement('strong');
@@ -125,6 +151,20 @@
   invoke('list_watchlist').then(render).catch((failure) => {
     error.textContent = String(failure);
   });
+  document.querySelector('#cancel-remove').addEventListener('click', () => removeDialog.close());
+  confirmRemove.addEventListener('click', async () => {
+    if (!pendingRemoval) return;
+    confirmRemove.disabled = true;
+    const removed = await edit({ type: 'remove', symbol: pendingRemoval.pair.symbol });
+    if (removed) {
+      removeDialog.close();
+      search.focus();
+    } else {
+      removeError.textContent = error.textContent;
+      confirmRemove.disabled = false;
+    }
+  });
+  removeDialog.addEventListener('close', () => { pendingRemoval = undefined; });
   window.__TAURI__.event.listen('quotes', ({ payload }) => setQuotes(payload))
     .then(() => invoke('quote_snapshot'))
     .then(setQuotes)
