@@ -36,6 +36,13 @@ node scripts/desktop-acceptance.mjs simulated "/Applications/Crypto Coin Tool.ap
 
 - **1.3 菜单栏和模拟通知**。确认初始菜单栏显示 BTC 65,000。最小化后，BTC 应变为 65,100，通知中心应收到 ETH 在 2,900 达到买入目标 3,000 的通知。使用菜单栏的「恢复行情窗口」重新显示小窗，再确认应用内有一条触发记录。记录菜单栏前后画面、系统通知及构建类型。[Tauri 系统通知](https://v2.tauri.app/plugin/notification/)
 - **4.1 悬浮窗和重启恢复**。拖动窗口、开启置顶、将不透明度降到 45%，确认控件仍可操作。在退出后，把上次输出的测试目录作为脚本第三个参数再次启动，核对窗口位置、置顶和不透明度。有条件时在缩放不同的主屏和副屏之间移动小窗并重启，核对小窗在副屏上的原位置。然后断开副屏再启动，核对小窗回到可用屏幕。记录显示器配置和恢复结果。
-- **4.3 真实行情与性能**。脚本的 `live` 模式便于先确认 BTC、ETH、SOL 三个现货报价实时更新。正式验收再运行 `npm run build`，安装正式版并用同样三个自选验证真实行情和后台通知。记录 DMG 大小、启动到界面就绪和三个报价到齐的时间、最小化后 12.5 秒的应用与对应 WebKit 子进程 CPU 和内存，以及按交易对和价格匹配行情事件的界面刷新延迟。记录使用的进程归属和内存统计口径，便于与 Windows 样本对照。
+- **4.3 真实行情与性能**。脚本的 `live` 模式便于先确认 BTC、ETH、SOL 三个现货报价实时更新。正式验收再运行 `npm run build`，安装正式版并用同样三个自选验证真实行情和后台通知。使用下面的采样口径记录结果。
+
+### macOS 性能采样
+
+1. 记录 macOS 版本、机器架构、Git 提交、构建类型和 DMG 字节数。在新的 WebKit 数据目录下，从启动进程计时，分别记录首个文档就绪、BTC、ETH、SOL 三个有效报价全部显示的用时。
+2. 按应用归属确认主进程和 WebKit 的 WebContent、Networking、GPU 服务 PID，可从「活动监视器 → 显示 → 所有进程（分层显示）」开始核对。WebKit 的 XPC 服务可能由 `launchd` 创建，归属以应用或资源组为准。[Apple 活动监视器](https://support.apple.com/guide/activity-monitor/view-information-about-processes-actmntr1001/mac) · [Apple XNU 资源组](https://github.com/apple-oss-distributions/xnu/blob/main/doc/observability/coalitions.md)
+3. 小窗最小化后，用已确认的 PID 列表在 12.5 秒采样窗口的两端记录累计 CPU 时间和 RSS。把各进程 CPU 时间的增量相加，除以实际经过的秒数，得到相对单逻辑核的比例。记录末次 RSS 合计及进程数，注明共享页可能重复计入。如另采集 `footprint`，单独记录去重后的值和口径。采样期间如应用进程组发生变化，重新核对后采一轮。[macOS footprint 手册](https://man.freebsd.org/cgi/man.cgi?query=footprint&sektion=1&manpath=macOS+26.7)
+4. 在窗口可见时以相同三个交易对采集 16 秒行情刷新样本。用交易所时间接口校准时钟，按交易对和价格匹配行情事件与界面刷新，记录样本数、延迟中位数和范围，并标明观测使用正式版还是调试版。
 
 当前 macOS 图形会话不可用，以上三项保留待验。Windows 统计用于本机基线。
