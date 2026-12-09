@@ -14,6 +14,12 @@
     opacityValue.value = `${opacity.value}%`;
   }
 
+  function showSize(size) {
+    for (const btn of settingsDialog.querySelectorAll('[data-width]')) {
+      const width = Number(btn.dataset.width);
+      btn.setAttribute('aria-pressed', String(size[0] === width && size[1] === (width === 312 ? 180 : 140)));
+    }
+  }
   function render(settings) {
     top.checked = settings.alwaysOnTop;
     document.querySelector('#toggle-pin').setAttribute('aria-pressed', String(top.checked));
@@ -45,7 +51,17 @@
     }
   }
 
-  document.querySelector('#open-settings').addEventListener('click', () => window.tickViews.open(settingsDialog));
+  document.querySelector('#open-settings').addEventListener('click', () => {
+    showSize([innerWidth, innerHeight]);
+    window.tickViews.open(settingsDialog);
+  });
+  for (const button of settingsDialog.querySelectorAll('[data-width]')) {
+    button.addEventListener('click', async () => {
+      const size = button.dataset.width === '312' ? [312,180] : [280,140];
+      try { await invoke('set_quote_preset', { size }); showSize(size); }
+      catch (failure) { error.textContent = String(failure); }
+    });
+  }
   for (const button of document.querySelectorAll('[data-close]')) {
     button.addEventListener('click', () => button.closest('dialog').close());
   }

@@ -9,6 +9,7 @@ const MIN_OPACITY: u8 = 45;
 struct QuoteGeometry {
     position: PhysicalPosition<i32>,
     size: tauri::PhysicalSize<u32>,
+    scale: f64,
 }
 
 #[derive(Default)]
@@ -50,6 +51,7 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
     let home = *saved.get_or_insert(QuoteGeometry {
         position: current,
         size: inner,
+        scale,
     });
     let monitor = window.current_monitor()?;
     let mut size = tauri::LogicalSize::new(target[0], target[1]).to_physical::<u32>(scale);
@@ -72,6 +74,54 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
         }
     }
     window.set_size(size)
+}
+
+#[tauri::command]
+pub fn set_quote_preset(
+    window: WebviewWindow,
+    store: State<'_, Mutex<Store>>,
+    size: [u32; 2],
+) -> Result<(), String> {
+    if !matches!(size, [312, 180] | [280, 140]) {
+        return Err("不支持的窗口尺寸".into());
+    }
+    let panels = window.state::<Panels>();
+    let mut panel = panels.0.lock().unwrap();
+    let home = panel.as_mut().ok_or("请从窗口设置选择尺寸")?;
+    let physical = tauri::LogicalSize::new(size[0], size[1]).to_physical::<u32>(home.scale);
+    let mut placement = home.position;
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    if let Some(monitor) = monitors.iter().find(|m| {
+        contains_point(
+            [placement.x, placement.y],
+            [m.position().x, m.position().y],
+            [m.size().width, m.size().height],
+        )
+    }) {
+        let area = monitor.work_area();
+        let outer = window.outer_size().map_err(|e| e.to_string())?;
+        let inner = window.inner_size().map_err(|e| e.to_string())?;
+        if let Some([x, y]) = fit_window(
+            [placement.x, placement.y],
+            [
+                physical.width + outer.width.saturating_sub(inner.width),
+                physical.height + outer.height.saturating_sub(inner.height),
+            ],
+            [area.position.x, area.position.y],
+            [area.size.width, area.size.height],
+            true,
+        ) {
+            placement = PhysicalPosition::new(x, y);
+        }
+    }
+    store.lock().unwrap().edit(|config| {
+        config.window.size = Some(size);
+        config.window.position = Some([placement.x, placement.y]);
+        Ok(())
+    })?;
+    home.size = physical;
+    home.position = placement;
+    Ok(())
 }
 
 #[tauri::command]
@@ -130,6 +180,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     app.manage(Panels::default());
     let settings = window_settings(app.state());
     window.set_always_on_top(settings.always_on_top)?;
+    let size = settings.size.unwrap_or([312, 180]);
+    let logical = tauri::LogicalSize::new(size[0].clamp(280, 16384), size[1].clamp(140, 16384));
+    window.set_size(logical)?;
     if let Some(saved) = settings.position {
         let logical_size = window
             .outer_size()?
@@ -157,6 +210,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             .or_else(|| monitors.iter().find_map(|monitor| place_on(monitor, false)));
         if let Some([x, y]) = position {
             window.set_position(PhysicalPosition::new(x, y))?;
+            window.set_size(logical)?;
         } else {
             window.center()?;
         }
@@ -165,6 +219,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let moved_window = window.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::Moved(position) if position.x > -30_000 && position.y > -30_000 => {
+            positions.send_replace(());
+        }
+        WindowEvent::Resized(_) => {
             positions.send_replace(());
         }
         WindowEvent::CloseRequested { .. } => save_current_position(&moved_window),
@@ -197,9 +254,14 @@ fn save_current_position(window: &WebviewWindow) {
     if position.x <= -30_000 || position.y <= -30_000 {
         return;
     }
+    let (Ok(client), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+        return;
+    };
+    let logical = client.to_logical::<u32>(scale);
     let state = window.state::<Mutex<Store>>();
     let result = state.lock().unwrap().edit(|config| {
         config.window.position = Some([position.x, position.y]);
+        config.window.size = Some([logical.width, logical.height]);
         Ok(())
     });
     if let Err(error) = result {
