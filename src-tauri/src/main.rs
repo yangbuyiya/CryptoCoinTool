@@ -1,11 +1,34 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use crypto_coin_tool::store::Store;
+use crypto_coin_tool::{
+    store::{Pair, Store},
+    watchlist::{self, WatchlistEdit},
+};
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
 mod desktop;
+
+#[tauri::command]
+fn list_watchlist(store: tauri::State<'_, Mutex<Store>>) -> Vec<Pair> {
+    store.lock().unwrap().config().watchlist.clone()
+}
+
+#[tauri::command]
+fn search_pairs(query: String) -> Vec<Pair> {
+    watchlist::search(&watchlist::demo_catalog(), &query)
+}
+
+#[tauri::command]
+fn edit_watchlist(
+    store: tauri::State<'_, Mutex<Store>>,
+    edit: WatchlistEdit,
+) -> Result<Vec<Pair>, String> {
+    let mut store = store.lock().unwrap();
+    store.edit(|config| watchlist::apply(config, &watchlist::demo_catalog(), edit))?;
+    Ok(store.config().watchlist.clone())
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +83,10 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let settings = app.path().app_config_dir()?.join("settings.json");
+            #[cfg(debug_assertions)]
+            let settings = std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG")
+                .map(std::path::PathBuf::from)
+                .unwrap_or(settings);
             app.manage(Mutex::new(Store::open(settings)?));
             #[cfg(target_os = "macos")]
             desktop::install_menu_bar(app)?;
@@ -67,7 +94,13 @@ fn main() {
             desktop::update_summary(app.handle(), desktop::APP_TITLE)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![sample_quote, minimize_with_sample])
+        .invoke_handler(tauri::generate_handler![
+            sample_quote,
+            minimize_with_sample,
+            list_watchlist,
+            search_pairs,
+            edit_watchlist
+        ])
         .run(tauri::generate_context!())
         .expect("无法启动桌面应用");
 }

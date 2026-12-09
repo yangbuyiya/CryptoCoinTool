@@ -1,0 +1,138 @@
+use crate::store::{Config, Exchange, Pair};
+use serde::Deserialize;
+
+pub fn demo_catalog() -> Vec<Pair> {
+    ["BTC", "ETH", "SOL", "DOGE", "SHIB"]
+        .iter()
+        .map(|base| Pair {
+            exchange: Exchange::Binance,
+            symbol: format!("{base}USDT"),
+            base: (*base).into(),
+            quote: "USDT".into(),
+        })
+        .collect()
+}
+
+pub fn search(catalog: &[Pair], query: &str) -> Vec<Pair> {
+    let query: String = query
+        .chars()
+        .filter(|c| !matches!(c, '/' | '-' | ' '))
+        .flat_map(char::to_uppercase)
+        .collect();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let mut matches: Vec<_> = catalog
+        .iter()
+        .filter(|pair| pair.symbol.contains(&query))
+        .collect();
+    matches.sort_by_key(|pair| (!pair.symbol.starts_with(&query), &pair.symbol));
+    matches.into_iter().take(12).cloned().collect()
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum WatchlistEdit {
+    Add { symbol: String },
+    Move { symbol: String, up: bool },
+    Remove { symbol: String },
+}
+
+pub fn apply(config: &mut Config, catalog: &[Pair], edit: WatchlistEdit) -> Result<(), String> {
+    match edit {
+        WatchlistEdit::Add { symbol } => {
+            let pair = catalog
+                .iter()
+                .find(|pair| pair.symbol == symbol)
+                .ok_or("当前行情源没有该交易对")?;
+            if !config
+                .watchlist
+                .iter()
+                .any(|current| current.symbol == symbol)
+            {
+                config.watchlist.push(pair.clone());
+            }
+        }
+        WatchlistEdit::Move { symbol, up } => {
+            let index = position(config, &symbol)?;
+            let other = if up {
+                index.checked_sub(1)
+            } else {
+                Some(index + 1)
+            };
+            if let Some(other) = other.filter(|other| *other < config.watchlist.len()) {
+                config.watchlist.swap(index, other);
+            }
+        }
+        WatchlistEdit::Remove { symbol } => {
+            let index = position(config, &symbol)?;
+            config.watchlist.remove(index);
+        }
+    }
+    Ok(())
+}
+
+fn position(config: &Config, symbol: &str) -> Result<usize, String> {
+    config
+        .watchlist
+        .iter()
+        .position(|pair| pair.symbol == symbol)
+        .ok_or_else(|| "自选中没有该交易对".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Store;
+
+    #[test]
+    fn saves_deduplicated_order_and_removal() {
+        let catalog = demo_catalog();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut store = Store::open(path.clone()).unwrap();
+        assert_eq!(search(&catalog, "btc/usdt")[0].symbol, "BTCUSDT");
+        for symbol in ["BTCUSDT", "BTCUSDT", "ETHUSDT"] {
+            store
+                .edit(|config| {
+                    apply(
+                        config,
+                        &catalog,
+                        WatchlistEdit::Add {
+                            symbol: symbol.into(),
+                        },
+                    )
+                })
+                .unwrap();
+        }
+        store
+            .edit(|config| {
+                apply(
+                    config,
+                    &catalog,
+                    WatchlistEdit::Move {
+                        symbol: "ETHUSDT".into(),
+                        up: true,
+                    },
+                )
+            })
+            .unwrap();
+        let mut restored = Store::open(path).unwrap();
+        assert_eq!(
+            restored.config().watchlist,
+            [catalog[1].clone(), catalog[0].clone()]
+        );
+        restored
+            .edit(|config| {
+                apply(
+                    config,
+                    &catalog,
+                    WatchlistEdit::Remove {
+                        symbol: "ETHUSDT".into(),
+                    },
+                )
+            })
+            .unwrap();
+        assert_eq!(restored.config().watchlist, [catalog[0].clone()]);
+    }
+}
