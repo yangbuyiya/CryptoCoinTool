@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [{
       "label": "main",
-      "title": "Crypto Coin Tool",
+      "title": "刻度 TICK",
       "decorations": false,
       "transparent": true,
       "center": true,

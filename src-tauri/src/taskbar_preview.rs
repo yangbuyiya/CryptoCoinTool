@@ -344,10 +344,16 @@ fn render(data: &Preview, max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
             return None;
         }
         let len = (width * height * 4) as usize;
-        slice::from_raw_parts_mut(bits.cast::<u8>(), len)
+        let pixels = slice::from_raw_parts_mut(bits.cast::<u8>(), len)
             .as_chunks_mut::<4>()
-            .0
-            .fill([45, 34, 30, 255]);
+            .0;
+        pixels.fill([45, 34, 30, 255]);
+        let stride = width as usize;
+        if data.first.as_ref().is_some_and(|row| row.stale) {
+            pixels[..stride * (height * 26 / 152) as usize].fill([23, 44, 58, 255]);
+        }
+        let divider = stride * (height * 111 / 152) as usize;
+        pixels[divider + pad as usize..divider + stride - pad as usize].fill([57, 46, 42, 255]);
 
         SetBkMode(dc.0, TRANSPARENT as i32);
         let line =
@@ -368,23 +374,53 @@ fn render(data: &Preview, max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
         let amber = 0x0042b4ff;
         let x = width - pad;
         if let Some(row) = &data.first {
-            let fresh = if row.stale {
-                "行情已过期 · 非实时"
-            } else if row.price.is_none() {
-                "等待报价"
+            let time = row
+                .time_ms
+                .and_then(|ms| Local.timestamp_millis_opt(ms as i64).single())
+                .map(|t| t.format("%H:%M:%S").to_string())
+                .unwrap_or_else(|| "—".into());
+            if row.stale {
+                line(
+                    &format!("行情已过期 · 最后更新 {time}"),
+                    pad,
+                    2,
+                    x,
+                    24,
+                    10,
+                    DT_LEFT,
+                    amber,
+                );
             } else {
-                "实时"
-            };
-            line(
-                &format!("刻度 TICK    {fresh} · 自选 {}", data.count),
-                pad,
-                4,
-                x,
-                24,
-                10,
-                DT_LEFT,
-                if row.stale { amber } else { muted },
-            );
+                let status = if row.price.is_none() {
+                    "等待报价"
+                } else {
+                    match row.connection {
+                        crypto_coin_tool::market::Connection::Live => "实时",
+                        crypto_coin_tool::market::Connection::Snapshot => "快照",
+                        _ => "连接中",
+                    }
+                };
+                line(
+                    "刻度 TICK",
+                    pad,
+                    4,
+                    width * 40 / 100,
+                    24,
+                    10,
+                    DT_LEFT,
+                    muted,
+                );
+                line(
+                    &format!("●  {status} · 自选 {}", data.count),
+                    width * 43 / 100,
+                    4,
+                    x,
+                    24,
+                    10,
+                    DT_LEFT,
+                    muted,
+                );
+            }
             line(
                 &format!("{} / USDT", row.base),
                 pad,
@@ -414,21 +450,39 @@ fn render(data: &Preview, max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
                 0x005053ef
             };
             line(&change, pad, 88, x, 110, 14, DT_RIGHT, tone);
-            let time = row
-                .time_ms
-                .and_then(|ms| Local.timestamp_millis_opt(ms as i64).single())
-                .map(|t| t.format("%H:%M:%S").to_string())
-                .unwrap_or_else(|| "—".into());
-            line(
-                &format!("24h 涨跌 · USDT     更新于 {time}"),
-                pad,
-                112,
-                x,
-                132,
-                10,
-                DT_LEFT,
-                muted,
-            );
+            if row.stale {
+                line(
+                    "最后价格 · 非实时，报价未刷新",
+                    pad,
+                    112,
+                    x,
+                    132,
+                    10,
+                    DT_LEFT,
+                    amber,
+                );
+            } else {
+                line(
+                    "24h 涨跌 · 单位 USDT",
+                    pad,
+                    112,
+                    width * 54 / 100,
+                    132,
+                    10,
+                    DT_LEFT,
+                    muted,
+                );
+                line(
+                    &format!("更新于 {time}"),
+                    width * 54 / 100,
+                    112,
+                    x,
+                    132,
+                    10,
+                    DT_RIGHT,
+                    muted,
+                );
+            }
             line(
                 if row.stale {
                     "保留最后价 · 提醒暂停"

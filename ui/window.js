@@ -10,6 +10,7 @@
 
   function applyOpacity() {
     document.documentElement.style.setProperty('--widget-opacity', Number(opacity.value) / 100);
+    opacity.style.setProperty('--range-progress', ((Number(opacity.value) - 45) / 55 * 100) + '%');
     opacity.setAttribute('aria-valuetext', `${opacity.value}%`);
     opacityValue.value = `${opacity.value}%`;
   }

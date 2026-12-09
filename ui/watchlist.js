@@ -28,7 +28,7 @@
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'quote-grid quote-row';
-    row.title = `管理 ${name(pair)}`;
+    row.title = `设置 ${name(pair)} 到价提醒`;
     row.setAttribute('aria-haspopup', 'dialog');
     row.addEventListener('click', () => window.dispatchEvent(new CustomEvent('edit-alerts', { detail: pair })));
     const symbol = document.createElement('span');
@@ -68,13 +68,14 @@
     const allStale = cached.length > 0 && cached.every(row => row.stale);
     const state = !watchlist.length ? 'empty' : allStale ? 'stale' : !stamps.length ? 'waiting' : 'live';
     document.querySelector('main').dataset.state = state;
-    document.querySelector('#stale-banner').hidden = !allStale;
-    document.querySelector('#stale-message').textContent = `行情已过期 · 显示 ${latest} 的最后价格`;
-    const label = connection === 'snapshot' ? '快照' : '实时';
+    const noConnection = connection === 'offline';
+    document.querySelector('#stale-banner').hidden = !allStale && !(noConnection && state === 'waiting');
+    document.querySelector('#stale-message').textContent = allStale ? `行情已过期 · 显示 ${latest} 的最后价格` : '连接中断 · 等待首次报价';
+    const label = { snapshot:'快照', connecting:'连接中', offline:'重连中', live:'实时' }[connection] || '连接中';
     const searchButton = document.querySelector('#open-search');
-    searchButton.dataset.state = state;
+    searchButton.dataset.state = state === 'live' && noConnection ? 'reconnecting' : state;
     document.querySelector('#feed-status').textContent = state === 'empty' ? '未添加币种' : allStale ? '连接中断 · 缓存报价'
-      : `${state === 'waiting' ? '连接中' : label} · ${watchlist.length}${compact.matches ? '' : ' 个自选'}`;
+      : `${state === 'waiting' && !noConnection ? '连接中' : label} · ${watchlist.length}${compact.matches ? '' : ' 个自选'}`;
     document.querySelector('#feed-time').textContent = stamps.length ? latest : '';
     document.querySelector('#quote-updated').textContent = allStale ? '非实时 · 重新连接后自动刷新，过期行情暂停提醒' : `更新于 ${latest} · Binance 现货`;
     updateScrollHint();
@@ -98,7 +99,7 @@
       change.dataset.tone = tone;
       const base = item.querySelector('.ticker').textContent;
       const summary = waiting ? '等待报价' : `${quote.price} USDT，24 小时涨跌 ${quote.change ?? '暂无'}`;
-      row.setAttribute('aria-label', `${base}，${summary}${stale ? '，已过期' : ''}，管理交易对`);
+      row.setAttribute('aria-label', `${base}，${summary}${stale ? '，已过期' : ''}，设置到价提醒`);
     }
   }
 
