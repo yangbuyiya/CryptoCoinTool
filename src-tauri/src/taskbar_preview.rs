@@ -258,7 +258,7 @@ mod tests {
         let title: Vec<_> = "BTC 123,456.789123 +23.45% · 已过期"
             .encode_utf16()
             .collect();
-        for (dpi, width, height) in [(96, 150, 94), (144, 225, 141)] {
+        for (dpi, width, height) in [(96, 150, 94), (144, 225, 141), (192, 300, 188)] {
             let bounds = thumbnail_bounds(((width << 16) | height) as isize);
             let bitmap = render(&title, bounds, dpi).expect("完整报价应可渲染");
             let mut size = BITMAP::default();
@@ -304,7 +304,7 @@ mod tests {
         assert!(!window.is_null());
         let enabled = set_iconic(window, true);
         let mut statuses = Vec::new();
-        for dpi in [96, 144] {
+        for dpi in [96, 144, 192] {
             // Without a shell thumbnail request DWM uses its default size limit.
             let image = render(&title[..title.len() - 1], [150, 94], dpi).unwrap();
             statuses.push(unsafe { DwmSetIconicThumbnail(window, image.0, 0) });
