@@ -224,6 +224,7 @@ fn read_rows(store: &Mutex<Store>, market: &Market) -> Vec<Row> {
         &store.config().watchlist,
         &market.quotes(),
         market::now_ms(),
+        market.connection(),
     )
 }
 

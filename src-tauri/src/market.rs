@@ -1,7 +1,7 @@
 use crate::store::{Exchange, Pair};
 use futures_util::{SinkExt, StreamExt};
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     sync::{
@@ -20,6 +20,15 @@ const REST: &str = "https://data-api.binance.vision/api/v3";
 const STREAM: &str = "wss://data-stream.binance.vision/stream?streams=";
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(5);
 pub const MAX_QUOTE_AGE_MS: u64 = 60_000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Connection {
+    Connecting,
+    Live,
+    Snapshot,
+    Offline,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Quote {
@@ -53,6 +62,7 @@ pub struct Market {
     http: reqwest::Client,
     catalog: OnceCell<Vec<Pair>>,
     subscriptions: watch::Sender<Subscription>,
+    connection: Mutex<Connection>,
     quotes: Mutex<HashMap<String, Quote>>,
     demo: bool,
 }
@@ -66,6 +76,7 @@ impl Market {
                 .build()?,
             catalog: OnceCell::new(),
             subscriptions: watch::Sender::new(Subscription::default()),
+            connection: Mutex::new(Connection::Connecting),
             quotes: Mutex::new(HashMap::new()),
             demo,
         })
@@ -73,6 +84,10 @@ impl Market {
 
     pub fn is_demo(&self) -> bool {
         self.demo
+    }
+
+    pub fn connection(&self) -> Connection {
+        *self.connection.lock().unwrap()
     }
 
     pub async fn catalog(&self) -> Result<&[Pair], String> {
@@ -173,6 +188,11 @@ impl Market {
             time_ms,
         };
         let previous = quotes.insert(symbol.into(), quote.clone());
+        *self.connection.lock().unwrap() = if stale {
+            Connection::Offline
+        } else {
+            Connection::Live
+        };
         Ok((quote, previous.is_some_and(|old| !old.fresh_at(now))))
     }
 
@@ -203,6 +223,7 @@ impl Market {
         let mut subscriptions = self.subscriptions.subscribe();
         loop {
             let active = subscriptions.borrow_and_update().clone();
+            *self.connection.lock().unwrap() = Connection::Connecting;
             if active.symbols.is_empty() {
                 if subscriptions.changed().await.is_err() {
                     return;
@@ -250,6 +271,7 @@ impl Market {
                             Message::Text(frame) => {
                                 if let Some(quote) = decode_stream(&frame) {
                                     streaming.store(true, Ordering::Relaxed);
+                                    *self.connection.lock().unwrap() = Connection::Live;
                                     failures = 0;
                                     deliver(quote);
                                 }
@@ -264,7 +286,9 @@ impl Market {
                         }
                     }
                 }
-                streaming.store(false, Ordering::Relaxed);
+                if streaming.swap(false, Ordering::Relaxed) {
+                    *self.connection.lock().unwrap() = Connection::Offline;
+                }
                 sleep(backoff(failures)).await;
                 failures = failures.saturating_add(1);
             }
@@ -275,7 +299,15 @@ impl Market {
             loop {
                 if first || !streaming.load(Ordering::Relaxed) {
                     first = false;
-                    if self.fetch_snapshots(symbols, deliver).await.is_err() {
+                    let fetched = self.fetch_snapshots(symbols, deliver).await;
+                    if !streaming.load(Ordering::Relaxed) {
+                        *self.connection.lock().unwrap() = if fetched.is_ok() {
+                            Connection::Snapshot
+                        } else {
+                            Connection::Offline
+                        };
+                    }
+                    if fetched.is_err() {
                         let delay = SNAPSHOT_INTERVAL.max(backoff(failures));
                         failures = failures.saturating_add(1);
                         sleep(delay).await;
@@ -410,6 +442,36 @@ mod tests {
         market.set_pairs(&pairs[..1]);
         assert!(market.accept(1, quote.clone()).is_none());
         assert_eq!(market.accept(3, quote), Some(false));
+    }
+
+    #[test]
+    fn rows_keep_each_exchange_timestamp_across_out_of_order_and_recovery() {
+        let market = Market::new(true).unwrap();
+        let pairs = &crate::watchlist::demo_catalog()[..2];
+        market.set_pairs(pairs);
+        let now = now_ms();
+        let tick = |symbol: &str, value, at| Quote {
+            symbol: symbol.into(),
+            price: Decimal::new(value, 0),
+            change: None,
+            time_ms: at,
+        };
+        market.accept(1, tick("BTCUSDT", 90, now - 40_000)).unwrap();
+        market
+            .accept(1, tick("BTCUSDT", 100, now - 30_000))
+            .unwrap();
+        assert_eq!(market.accept(1, tick("BTCUSDT", 42, now - 35_000)), None);
+        market.accept(1, tick("ETHUSDT", 50, now)).unwrap();
+        let at = now + 31_000;
+        let rows = crate::quotes::rows(pairs, &market.quotes(), at, Connection::Offline);
+        assert!(rows[0].stale && !rows[1].stale);
+        assert_eq!(rows[0].time_ms, Some(now - 30_000));
+        assert_eq!(rows[0].price.as_deref(), Some("100.00"));
+        market.accept(1, tick("BTCUSDT", 101, now)).unwrap();
+        let rows = crate::quotes::rows(pairs, &market.quotes(), at, Connection::Snapshot);
+        assert!(!rows[0].stale);
+        assert_eq!(rows[0].time_ms, Some(now));
+        assert_eq!(rows[0].connection, Connection::Snapshot);
     }
 
     #[test]

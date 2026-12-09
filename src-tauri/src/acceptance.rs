@@ -16,6 +16,21 @@ pub fn start(app: &tauri::App, market: Arc<Market>) {
 }
 
 async fn replay(window: &WebviewWindow, market: &Market) -> Result<(), String> {
+    if std::env::var("CRYPTO_COIN_TOOL_ACCEPTANCE").as_deref() == Ok("visual") {
+        loop {
+            for (symbol, price, change) in [
+                ("BTCUSDT", Decimal::new(6_512_345, 2), Decimal::new(234, 2)),
+                ("SHIBUSDT", Decimal::new(1_234, 8), Decimal::new(-187, 2)),
+            ] {
+                if let Ok((quote, recovered)) =
+                    market.demo_update(symbol, price, Some(change), false)
+                {
+                    handle_quote(window.app_handle(), market, &quote, recovered)?;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        }
+    }
     let initial = [("BTCUSDT", 65_000), ("ETHUSDT", 3_100), ("SOLUSDT", 140)];
     let mut instructed = false;
     loop {

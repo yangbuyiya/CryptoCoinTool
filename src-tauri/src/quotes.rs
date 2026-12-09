@@ -1,4 +1,7 @@
-use crate::{market::Quote, store::Pair};
+use crate::{
+    market::{Connection, Quote},
+    store::Pair,
+};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -12,9 +15,16 @@ pub struct Row {
     pub change: Option<String>,
     pub negative: bool,
     pub stale: bool,
+    pub time_ms: Option<u64>,
+    pub connection: Connection,
 }
 
-pub fn rows(watchlist: &[Pair], quotes: &HashMap<String, Quote>, now: u64) -> Vec<Row> {
+pub fn rows(
+    watchlist: &[Pair],
+    quotes: &HashMap<String, Quote>,
+    now: u64,
+    connection: Connection,
+) -> Vec<Row> {
     watchlist
         .iter()
         .map(|pair| {
@@ -27,6 +37,8 @@ pub fn rows(watchlist: &[Pair], quotes: &HashMap<String, Quote>, now: u64) -> Ve
                 change: change.map(|value| format!("{value:+.2}%")),
                 negative: change.is_some_and(|value| value < Decimal::ZERO),
                 stale: quote.is_some_and(|q| !q.fresh_at(now)),
+                time_ms: quote.map(|q| q.time_ms),
+                connection,
             }
         })
         .collect()
@@ -88,15 +100,26 @@ mod tests {
         };
         let quotes = HashMap::from([(q.symbol.clone(), q)]);
         assert_eq!(
-            summary(&rows(&selected, &quotes, 1_000), "App"),
+            summary(&rows(&selected, &quotes, 1_000, Connection::Live), "App"),
             "SHIB 0.0000123 +2.50%"
         );
         assert_eq!(
-            summary(&rows(&selected, &quotes, 1_001 + MAX_QUOTE_AGE_MS), "App"),
+            summary(
+                &rows(
+                    &selected,
+                    &quotes,
+                    1_001 + MAX_QUOTE_AGE_MS,
+                    Connection::Offline
+                ),
+                "App"
+            ),
             "SHIB 0.0000123 +2.50% · 已过期"
         );
         assert_eq!(
-            summary(&rows(&selected[1..], &quotes, 1_000), "App"),
+            summary(
+                &rows(&selected[1..], &quotes, 1_000, Connection::Live),
+                "App"
+            ),
             "BTC · 等待报价"
         );
         assert_eq!(summary(&[], "App"), "App");

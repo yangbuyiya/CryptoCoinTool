@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const [mode, application, savedProfile] = process.argv.slice(2)
-if (!['simulated', 'live'].includes(mode) || !application?.toLowerCase().endsWith('.exe')) {
-  console.error('用法：node scripts/desktop-acceptance.mjs <simulated|live> <Windows 调试安装版 .exe> [测试目录]')
+if (!['simulated', 'visual', 'live'].includes(mode) || !application?.toLowerCase().endsWith('.exe')) {
+  console.error('用法：node scripts/desktop-acceptance.mjs <simulated|visual|live> <Windows 调试安装版 .exe> [测试目录]')
   process.exit(2)
 }
 
@@ -21,7 +21,8 @@ if (savedProfile) {
   if (originalMode !== mode) throw new Error('请使用本脚本为同一模式创建的测试目录。')
   await access(settings)
 } else {
-  const watchlist = ['BTC', 'ETH', 'SOL'].map((base) => ({
+  const bases = mode === 'visual' ? ['BTC', 'SHIB', 'SOL'] : ['BTC', 'ETH', 'SOL']
+  const watchlist = bases.map((base) => ({
     exchange: 'binance', symbol: `${base}USDT`, base, quote: 'USDT',
   }))
   const rules = mode === 'simulated'
@@ -36,7 +37,8 @@ if (savedProfile) {
 
 const env = { ...process.env, CRYPTO_COIN_TOOL_ACCEPTANCE: '1', CRYPTO_COIN_TOOL_TEST_CONFIG: settings }
 delete env.CRYPTO_COIN_TOOL_DEMO
-if (mode === 'simulated') env.CRYPTO_COIN_TOOL_DEMO = '1'
+if (mode !== 'live') env.CRYPTO_COIN_TOOL_DEMO = '1'
+env.CRYPTO_COIN_TOOL_ACCEPTANCE = mode
 
 console.log(`测试目录 ${profile}`)
 const app = spawn(executable, [], { env, stdio: 'inherit' })
