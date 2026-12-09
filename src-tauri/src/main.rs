@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 use tokio::sync::Notify;
 
+#[cfg(debug_assertions)]
+mod acceptance;
 mod desktop;
 #[cfg(windows)]
 mod taskbar_preview;
@@ -261,12 +263,23 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
 }
 
 fn main() {
+    #[cfg(not(debug_assertions))]
+    if std::env::var_os("CRYPTO_COIN_TOOL_ACCEPTANCE").is_some() {
+        eprintln!("桌面验收脚本需要调试安装版。");
+        std::process::exit(2);
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             desktop::restore_window(app)
         }))
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            #[cfg(debug_assertions)]
+            let acceptance = std::env::var_os("CRYPTO_COIN_TOOL_ACCEPTANCE").is_some();
+            #[cfg(debug_assertions)]
+            if acceptance && std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG").is_none() {
+                return Err("桌面验收需要独立的测试配置。".into());
+            }
             let settings = app.path().app_config_dir()?.join("settings.json");
             #[cfg(debug_assertions)]
             let settings = std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG")
@@ -303,6 +316,10 @@ fn main() {
             let quote_refresh = Arc::new(Notify::new());
             app.manage(quote_refresh.clone());
             publish_quotes(app.handle().clone(), quote_refresh);
+            #[cfg(debug_assertions)]
+            if acceptance && demo {
+                acceptance::start(app, app.state::<Arc<Market>>().inner().clone());
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
