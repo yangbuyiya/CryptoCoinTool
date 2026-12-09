@@ -38,20 +38,22 @@
   </main>
 
   <dialog data-panel="manage" id="search-dialog" aria-labelledby="search-heading">
-    <header class="view-head" data-tauri-drag-region>
-      <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
-      <h2 id="search-heading">添加自选</h2>
+    <header class="page-head" data-tauri-drag-region>
+      <div><h2 id="search-heading">管理自选</h2><p>顺序自动保存 · 首位即任务栏展示币种</p></div>
+      <button class="close-view" data-close aria-label="返回行情">×</button>
     </header>
-    <label class="search-field">
-      <span class="glyph" aria-hidden="true">&#xE721;</span>
-      <span class="sr-only">搜索现货交易对</span>
-      <input id="market-search" type="search" placeholder="搜索币种或交易对，如 BTC" autocomplete="off" autofocus>
-    </label>
-    <div class="view-body result-body">
+    <div class="view-body manage-body">
+      <label class="search-field"><span class="glyph" aria-hidden="true">&#xE721;</span>
+        <span class="sr-only">搜索现货交易对</span>
+        <input id="market-search" type="search" placeholder="搜索 Binance USDT 现货交易对，如 ETH / SOL" autocomplete="off" autofocus>
+      </label>
       <p id="search-error" class="error" role="alert"></p>
-      <p id="search-status" class="muted" role="status"></p>
-      <ul id="search-results" aria-label="搜索结果"></ul>
+      <p id="search-status" class="section-label" role="status"></p>
+      <ul id="search-results" class="manage-list" aria-label="搜索结果"></ul>
+      <p id="manage-count" class="section-label"></p>
+      <ol id="managed-pairs" class="manage-list" aria-label="我的自选"></ol>
     </div>
+    <footer class="panel-foot">顺序自动保存 · 移出自选前会提示将暂停多少条提醒</footer>
   </dialog>
 
   <dialog data-panel="settings" id="settings-dialog" aria-labelledby="settings-heading">

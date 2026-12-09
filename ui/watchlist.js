@@ -123,6 +123,7 @@
     for (const el of [scroll, document.querySelector('#quote-head'), document.querySelector('#quote-footer')]) el.hidden = !pairs.length;
     list.replaceChildren(...pairs.map(quoteRow));
     displayQuotes();
+    renderManaged();
     if (matches.length) results.replaceChildren(...matches.map(searchResult));
   }
 
@@ -159,8 +160,8 @@
   document.querySelector('#open-rules').addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('edit-alerts', { detail: selectedPair }));
   });
-  document.querySelector('#remove-pair').addEventListener('click', async () => {
-    const pair = selectedPair;
+  document.querySelector('#remove-pair').addEventListener('click', () => requestRemoval(selectedPair));
+  async function requestRemoval(pair) {
     pendingRemoval = pair;
     removeMessage.textContent = '正在读取提醒配置…';
     removeError.textContent = '';
@@ -176,7 +177,7 @@
     } catch (failure) {
       if (pendingRemoval === pair) removeError.textContent = String(failure);
     }
-  });
+  }
   confirmRemove.addEventListener('click', async () => {
     const pair = pendingRemoval;
     if (!pair) return;
@@ -191,6 +192,74 @@
     }
   });
   removeDialog.addEventListener('close', () => { if (!removeDialog.open) pendingRemoval = undefined; });
+
+  const managed = document.querySelector('#managed-pairs');
+  const assetNames = { BTC: 'Bitcoin', ETH: 'Ethereum', SOL: 'Solana', SHIB: 'Shiba Inu', DOGE: 'Dogecoin' };
+  let drag;
+  function renderManaged() {
+    document.querySelector('#manage-count').textContent = `我的自选 · ${watchlist.length}（拖动排序）`;
+    managed.replaceChildren(...watchlist.map((pair, index) => {
+      const li = document.createElement('li');
+      li.dataset.symbol = pair.symbol;
+      const handle = document.createElement('button');
+      handle.className = 'sort-handle';
+      handle.type = 'button';
+      handle.textContent = '⠿';
+      handle.setAttribute('aria-label', `调整 ${pair.base} 顺序，方向键上下移动`);
+      const number = document.createElement('small');
+      number.textContent = index + 1;
+      const label = document.createElement('strong');
+      label.textContent = pair.base + ' / ' + pair.quote;
+      li.append(handle, number, label);
+      if (!index) {
+        const tag = document.createElement('span'); tag.className = 'first-tag'; tag.textContent = '任务栏'; li.append(tag);
+      }
+      const remove = document.createElement('button');
+      remove.className = 'remove-item'; remove.textContent = '×'; remove.setAttribute('aria-label', '移出 ' + pair.base);
+      remove.addEventListener('click', () => requestRemoval(pair));
+      li.append(remove);
+      handle.addEventListener('keydown', event => {
+        const next = index + (event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0);
+        if (next !== index && next >= 0 && next < watchlist.length) {
+          event.preventDefault(); reorder(pair.symbol, next);
+        }
+      });
+      handle.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || saving) return;
+        drag = { symbol: pair.symbol, pointer: event.pointerId, row: li };
+        li.classList.add('dragging');
+        handle.setPointerCapture(event.pointerId);
+      });
+      return li;
+    }));
+  }
+  function endDrag() {
+    drag?.row.classList.remove('dragging');
+    managed.querySelector('.drop-target')?.classList.remove('drop-target');
+    drag = undefined;
+  }
+  document.addEventListener('pointermove', event => {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const over = document.elementFromPoint(event.clientX, event.clientY)?.closest('#managed-pairs li');
+    managed.querySelector('.drop-target')?.classList.remove('drop-target');
+    if (over && over !== drag.row) over.classList.add('drop-target');
+    over?.scrollIntoView({ block: 'nearest' });
+  });
+  document.addEventListener('pointerup', event => {
+    if (!drag || drag.pointer !== event.pointerId) return;
+    const over = document.elementFromPoint(event.clientX, event.clientY)?.closest('#managed-pairs li');
+    if (over && over !== drag.row) reorder(drag.symbol, [...managed.children].indexOf(over));
+    endDrag();
+  });
+  document.addEventListener('pointercancel', endDrag);
+  window.addEventListener('blur', endDrag);
+  async function reorder(symbol, index) {
+    const symbols = watchlist.map(pair => pair.symbol);
+    symbols.splice(symbols.indexOf(symbol), 1); symbols.splice(index, 0, symbol);
+    if (await edit({ type: 'reorder', symbols }, searchError)) {
+      managed.children[index]?.querySelector('.sort-handle').focus();
+    }
+  }
 
   function resetSearch() {
     clearTimeout(searchTimer);
@@ -217,7 +286,9 @@
   function searchResult(pair) {
     const item = document.createElement('li');
     const label = document.createElement('span');
-    label.textContent = name(pair);
+    label.textContent = pair.base + ' / ' + pair.quote;
+    const full = document.createElement('small');
+    full.textContent = assetNames[pair.base] || '';
     const add = document.createElement('button');
     add.type = 'button';
     add.disabled = watchlist.some((current) => current.symbol === pair.symbol);
@@ -230,7 +301,7 @@
         search.select();
       }
     });
-    item.append(label, add);
+    item.append(label, full, add);
     return item;
   }
   search.addEventListener('input', () => {
@@ -244,7 +315,7 @@
         const pairs = await invoke('search_pairs', { query });
         if (version !== searchVersion) return;
         matches = pairs;
-        searchStatus.textContent = pairs.length ? '' : '没有匹配的现货交易对。';
+        searchStatus.textContent = pairs.length ? `搜索结果 · ${pairs.length}` : '没有匹配的现货交易对。';
         results.replaceChildren(...matches.map(searchResult));
       } catch (failure) {
         if (version !== searchVersion) return;

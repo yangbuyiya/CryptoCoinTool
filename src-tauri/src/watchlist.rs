@@ -36,6 +36,7 @@ pub enum WatchlistEdit {
     Add { symbol: String },
     Move { symbol: String, up: bool },
     Remove { symbol: String },
+    Reorder { symbols: Vec<String> },
 }
 
 pub fn apply(config: &mut Config, catalog: &[Pair], edit: WatchlistEdit) -> Result<(), String> {
@@ -63,6 +64,24 @@ pub fn apply(config: &mut Config, catalog: &[Pair], edit: WatchlistEdit) -> Resu
             if let Some(other) = other.filter(|other| *other < config.watchlist.len()) {
                 config.watchlist.swap(index, other);
             }
+        }
+        WatchlistEdit::Reorder { symbols } => {
+            let mut expected: Vec<_> = config.watchlist.iter().map(|p| p.symbol.as_str()).collect();
+            let mut requested: Vec<_> = symbols.iter().map(String::as_str).collect();
+            expected.sort_unstable();
+            requested.sort_unstable();
+            if expected != requested {
+                return Err("自选列表已变化，请重新排序".into());
+            }
+            let mut pairs: std::collections::HashMap<_, _> = config
+                .watchlist
+                .drain(..)
+                .map(|p| (p.symbol.clone(), p))
+                .collect();
+            config.watchlist = symbols
+                .iter()
+                .map(|symbol| pairs.remove(symbol).unwrap())
+                .collect();
         }
         WatchlistEdit::Remove { symbol } => {
             let index = position(config, &symbol)?;
