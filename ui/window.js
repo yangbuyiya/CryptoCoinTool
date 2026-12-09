@@ -16,6 +16,7 @@
 
   function render(settings) {
     top.checked = settings.alwaysOnTop;
+    document.querySelector('#toggle-pin').setAttribute('aria-pressed', String(top.checked));
     opacity.value = settings.opacity;
     applyOpacity();
   }
@@ -48,7 +49,11 @@
   for (const button of document.querySelectorAll('[data-close]')) {
     button.addEventListener('click', () => button.closest('dialog').close());
   }
-  top.addEventListener('change', save);
+  top.addEventListener('change', () => {
+    document.querySelector('#toggle-pin').setAttribute('aria-pressed', String(top.checked));
+    save();
+  });
+  document.querySelector('#toggle-pin').addEventListener('click', () => top.click());
   opacity.addEventListener('input', applyOpacity);
   opacity.addEventListener('change', save);
   document.querySelector('#minimize-window').addEventListener('click', () => control('minimize'));

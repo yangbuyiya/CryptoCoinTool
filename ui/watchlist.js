@@ -64,7 +64,30 @@
     return item;
   }
 
+  const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  const compact = matchMedia('(max-width: 289px), (max-height: 151px)');
+  const scroll = document.querySelector('#quote-scroll');
+
+  function updateScrollHint() {
+    const remaining = Math.max(0, scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight);
+    const height = list.firstElementChild?.getBoundingClientRect().height || 41;
+    const count = Math.ceil((remaining - 1) / height);
+    document.querySelector('#scroll-hint').textContent = count > 0 ? `↓ 另有 ${count} 项 · 可滚动` : '';
+  }
   function displayQuotes() {
+    const visible = watchlist.map(pair => quotes.get(pair.symbol)).filter(Boolean);
+    const stamps = visible.map(row => row.timeMs).filter(Number.isFinite);
+    const latest = stamps.length ? timeFormat.format(Math.max(...stamps)) : '—';
+    const connection = visible[0]?.connection;
+    const state = !watchlist.length ? 'empty' : !stamps.length ? 'waiting' : 'live';
+    const label = connection === 'snapshot' ? '快照' : '实时';
+    const searchButton = document.querySelector('#open-search');
+    searchButton.dataset.state = state;
+    document.querySelector('#feed-status').textContent = state === 'empty' ? '未添加币种'
+      : `${state === 'waiting' ? '连接中' : label} · ${watchlist.length}${compact.matches ? '' : ' 个自选'}`;
+    document.querySelector('#feed-time').textContent = stamps.length ? latest : '';
+    document.querySelector('#quote-updated').textContent = `更新于 ${latest} · Binance 现货`;
+    updateScrollHint();
     for (const item of list.children) {
       const quote = quotes.get(item.dataset.symbol);
       const row = item.firstElementChild;
@@ -74,7 +97,7 @@
       item.querySelector('.quote-price').textContent = quote?.price ?? '—';
       item.querySelector('.quote-age').hidden = !stale;
       row.dataset.stale = String(stale);
-      change.textContent = waiting ? '等待报价' : quote.change ?? '—';
+      change.textContent = waiting ? '待报价' : (quote.change ?? '—').replace('-', '−');
       let tone = 'neutral';
       if (!stale && quote?.change && parseFloat(quote.change) !== 0) {
         tone = quote.negative ? 'down' : 'up';
@@ -89,7 +112,7 @@
   function render(pairs) {
     watchlist = pairs;
     empty.hidden = pairs.length > 0;
-    document.querySelector('#quote-scroll').hidden = !pairs.length;
+    for (const el of [scroll, document.querySelector('#quote-head'), document.querySelector('#quote-footer')]) el.hidden = !pairs.length;
     list.replaceChildren(...pairs.map(quoteRow));
     displayQuotes();
     if (matches.length) results.replaceChildren(...matches.map(searchResult));
@@ -223,6 +246,12 @@
     }, 140);
   });
 
+  window.addEventListener('resize', displayQuotes);
+  scroll.addEventListener('scroll', updateScrollHint, { passive: true });
+  document.querySelector('#open-alerts').addEventListener('click', () => {
+    if (watchlist.length) window.dispatchEvent(new CustomEvent('edit-alerts', { detail: watchlist[0] }));
+    else document.querySelector('#open-history').click();
+  });
   invoke('list_watchlist').then(render).catch((failure) => { error.textContent = String(failure); });
   function setQuotes(rows) {
     quotes = new Map(rows.map((row) => [row.symbol, row]));
