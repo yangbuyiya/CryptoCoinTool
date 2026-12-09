@@ -70,48 +70,27 @@
     </div>
   </dialog>
 
-  <dialog data-panel="rules" id="pair-dialog" aria-labelledby="pair-heading">
-    <header class="view-head" data-tauri-drag-region>
-      <button type="button" class="back" data-close aria-label="返回行情" title="返回行情"></button>
-      <h2 id="pair-heading"></h2>
-    </header>
-    <div class="view-body pair-actions">
-      <button id="open-rules" class="primary" type="button" aria-haspopup="dialog">价格提醒</button>
-      <div class="pair-order">
-        <button id="move-up" type="button"><span class="glyph" aria-hidden="true">&#xE74A;</span> 上移</button>
-        <button id="move-down" type="button"><span class="glyph" aria-hidden="true">&#xE74B;</span> 下移</button>
-        <button id="remove-pair" type="button" class="quiet" aria-haspopup="dialog">移出自选</button>
-      </div>
-      <p id="pair-error" class="error" role="alert"></p>
+  <dialog data-panel="rules" id="rule-dialog" aria-labelledby="rule-heading">
+    <header class="detail-head" data-tauri-drag-region><button class="text-button" data-close>‹ 返回行情</button><h2 id="rule-heading">到价提醒</h2><button class="close-view" data-close aria-label="关闭提醒">×</button></header>
+    <div class="price-strip"><div><span>现价</span><strong id="rule-price">—</strong><span>USDT</span><span id="rule-change" class="quote-notice"></span></div><small id="rule-fresh"></small></div>
+    <div class="view-body rules-body">
+      <p id="rule-error" class="error" role="alert"></p>
+      <div id="rules"></div><p id="rule-empty" class="muted">这个币种还没有提醒。</p>
+      <button id="new-rule" class="outline-action">＋ 添加买入价 / 止盈价档位</button>
+      <div class="rules-links"><label>切换币种 <select id="rule-pair"></select></label><button id="rules-history" class="text-button">触发记录</button></div>
+      <small class="panel-note">每档每次启用后只触发一次；触发时发出 Windows 通知并写入记录。</small>
     </div>
   </dialog>
-
-  <dialog data-panel="rules" id="rule-dialog" aria-labelledby="rule-heading">
-    <header class="view-head" data-tauri-drag-region>
-      <button id="close-rules" type="button" class="back" data-close aria-label="返回交易对" title="返回交易对"></button>
-      <h2 id="rule-heading">价格提醒</h2>
-    </header>
-    <div class="view-body">
-      <form id="rule-form">
-        <label>方向
-          <select id="rule-kind">
-            <option value="buy">跌到买入价 ≤</option>
-            <option value="takeProfit">涨到止盈价 ≥</option>
-          </select>
-        </label>
-        <label>目标价（USDT）
-          <input id="rule-target" inputmode="decimal" placeholder="例如 65000" required>
-        </label>
-        <p id="rule-preview" class="muted" aria-live="polite"></p>
-        <div class="form-actions">
-          <button id="cancel-rule" type="button" hidden>取消编辑</button>
-          <button id="submit-rule" class="primary" type="submit">添加提醒</button>
-        </div>
-      </form>
-      <p id="rule-error" class="error" role="alert"></p>
-      <ul id="rules" aria-label="价格规则"></ul>
-      <p id="rule-empty" class="muted">暂无提醒。</p>
-    </div>
+  <dialog data-panel="editor" id="editor-dialog" aria-labelledby="editor-heading">
+    <header class="detail-head" data-tauri-drag-region><h2 id="editor-heading"></h2><button class="close-view" data-close aria-label="关闭编辑">×</button></header>
+    <form id="rule-form" class="view-body">
+      <div class="editor-columns"><label>币种<strong id="editor-pair"></strong></label><div><span>规则类型</span><div class="segments" id="rule-kind"><button type="button" data-kind="buy">买入价</button><button type="button" data-kind="takeProfit">止盈价</button></div></div></div>
+      <label for="rule-target">目标价 (USDT)</label><div class="price-entry"><input id="rule-target" inputmode="decimal" autocomplete="off" required><small>USDT</small></div>
+      <div id="rule-preview" class="warning-box" aria-live="polite" hidden><strong>⚠　当前价已满足触发条件</strong><p></p></div>
+      <p id="editor-error" class="error" role="alert"></p>
+      <div class="editor-actions"><button id="cancel-rule" type="button">取消</button><button id="submit-rule" class="primary" type="submit">保存档位</button></div>
+      <small class="panel-note">重新启用已暂停的档位时，也会先检查最新有效价。</small>
+    </form>
   </dialog>
 
   <dialog data-panel="history" id="remove-dialog" aria-labelledby="remove-heading">

@@ -1,174 +1,143 @@
 (() => {
   const { invoke } = window.__TAURI__.core;
-  const dialog = document.querySelector('#rule-dialog');
-  const list = document.querySelector('#rules');
-  const empty = document.querySelector('#rule-empty');
-  const form = document.querySelector('#rule-form');
-  const kind = document.querySelector('#rule-kind');
-  const target = document.querySelector('#rule-target');
-  const submit = document.querySelector('#submit-rule');
-  const cancel = document.querySelector('#cancel-rule');
-  const preview = document.querySelector('#rule-preview');
-  const error = document.querySelector('#rule-error');
-  const historyDialog = document.querySelector('#history-dialog');
-  const history = document.querySelector('#history');
-  const historyEmpty = document.querySelector('#history-empty');
-  const historyError = document.querySelector('#history-error');
-  const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
-  const labels = { buy: '跌到 ≤', takeProfit: '止盈 ≥' };
+  const $ = selector => document.querySelector(selector);
+  const dialog = $('#rule-dialog'), editor = $('#editor-dialog'), form = $('#rule-form');
+  const target = $('#rule-target'), warning = $('#rule-preview'), error = $('#rule-error');
+  const list = $('#rules'), select = $('#rule-pair');
+  const labels = { buy: '买入价', takeProfit: '止盈价' };
+  const signs = { buy: '≤', takeProfit: '≥' };
   const statuses = { enabled: '监测中', paused: '已暂停', triggered: '已触发' };
-  let pair;
-  let editing;
-  let pendingEnable;
-  let confirmation;
-  let saving = false;
-  let revision = 0;
+  const format = value => String(value).replace(/^(\d+)(.*)$/, (_, whole, fraction) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + fraction);
+  const when = ms => new Date(ms).toLocaleString('sv-SE', { hour12: false }).slice(5,16);
+  let pair, quote, editing, kind, confirmation, enabling, busy = false, revision = 0;
 
-  function resetForm() {
-    editing = undefined;
-    confirmation = undefined;
-    pendingEnable = undefined;
-    form.reset();
-    cancel.hidden = true;
-    cancel.textContent = '取消编辑';
-    submit.textContent = '添加提醒';
-    preview.textContent = '';
-    revision += 1;
+  function button(label, fn) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'text-button'; b.textContent = label; b.addEventListener('click', fn);
+    return b;
   }
-
-  async function getPreview(ruleKind, price) {
-    return invoke('preview_rule', { symbol: pair.symbol, kind: ruleKind, target: price });
+  function showQuote(rows) {
+    quote = rows.find(r => r.symbol === pair?.symbol);
+    $('#rule-price').textContent = quote?.price ?? '—';
+    const change = $('#rule-change');
+    change.textContent = quote?.change?.replace('-', '−') ?? '待报价';
+    change.dataset.tone = !quote?.change || quote.stale || parseFloat(quote.change) === 0 ? 'neutral' : quote.negative ? 'down' : 'up';
+    $('#rule-fresh').textContent = quote?.stale ? '非实时 · 保留最后有效价，行情过期暂停触发' : '仅用最新有效价判断，行情过期时暂停触发';
   }
-
-  async function refreshPreview() {
-    const current = ++revision;
-    const price = target.value.trim();
-    if (!price || pendingEnable || (editing && editing.status !== 'enabled')) {
-      preview.textContent = '';
-      return;
-    }
-    try {
-      const met = await getPreview(kind.value, price);
-      if (current === revision) preview.textContent = met ? '当前价已达到，保存后会触发提醒。' : '';
-    } catch {
-      if (current === revision) preview.textContent = '';
-    }
-  }
-
-  function button(label, onClick) {
-    const node = document.createElement('button');
-    node.type = 'button';
-    node.textContent = label;
-    node.addEventListener('click', onClick);
-    return node;
-  }
-
   async function refreshRules() {
+    if (!pair) return;
     const symbol = pair.symbol;
-    const rules = await invoke('list_rules', { symbol });
-    if (pair.symbol !== symbol) return;
-    empty.hidden = rules.length > 0;
-    list.replaceChildren(...rules.map((rule) => {
-      const row = document.createElement('li');
-      row.className = 'rule-row';
-      const label = document.createElement('strong');
-      label.textContent = `${labels[rule.kind]} ${rule.target} USDT`;
-      const status = document.createElement('span');
-      status.className = 'muted';
-      status.textContent = statuses[rule.status];
-      const actions = document.createElement('div');
-      actions.className = 'row-actions';
-      const enabled = rule.status === 'enabled';
-      actions.append(
-        button('编辑', () => {
-          resetForm();
-          editing = rule;
-          kind.value = rule.kind;
-          target.value = rule.target;
-          submit.textContent = '保存修改';
-          cancel.hidden = false;
-          target.focus();
-          refreshPreview();
-        }),
-        button(enabled ? '暂停' : '启用', async () => {
-          if (enabled) {
-            await apply({ type: 'setEnabled', id: rule.id, enabled: false });
-            return;
-          }
-          try {
-            if (await getPreview(rule.kind, rule.target)) {
-              resetForm();
-              pendingEnable = rule;
-              target.value = rule.target;
-              kind.value = rule.kind;
-              preview.textContent = '当前价已达到，启用后会触发提醒。';
-              submit.textContent = '确认启用';
-              cancel.hidden = false;
-              cancel.textContent = '取消';
-              submit.focus();
-            } else {
-              await apply({ type: 'setEnabled', id: rule.id, enabled: true });
-            }
-          } catch (failure) {
-            error.textContent = String(failure);
-          }
-        }),
-        button('删除', () => apply({ type: 'delete', id: rule.id })),
-      );
-      row.append(label, status, actions);
-      return row;
-    }));
-  }
-
-  async function apply(edit) {
-    if (saving) return;
-    saving = true;
-    error.textContent = '';
-    try {
-      const result = await invoke('edit_rule', { edit, confirmation });
-      if (result.status === 'confirm') {
-        confirmation = result.token;
-        preview.textContent = `当前价 ${result.price} 已满足触发条件。`;
-        submit.textContent = '仍然保存并触发';
-        cancel.hidden = false;
-        return;
-      }
-      resetForm();
-      await refreshRules();
-    } catch (failure) {
-      error.textContent = String(failure);
-    } finally {
-      saving = false;
-    }
-  }
-
-  window.addEventListener('edit-alerts', async (event) => {
-    pair = event.detail;
-    resetForm();
-    error.textContent = '';
+    const [rules, records] = await Promise.all([invoke('list_rules', {symbol}), invoke('alert_history')]);
+    if (symbol !== pair?.symbol) return;
+    $('#rule-empty').hidden = rules.length > 0;
     list.replaceChildren();
-    empty.hidden = true;
-    document.querySelector('#rule-heading').textContent = `${pair.base}/${pair.quote} 价格提醒`;
-    if (!dialog.open) window.tickViews.open(dialog);
-    try { await refreshRules(); } catch (failure) { error.textContent = String(failure); }
-  });
-  cancel.addEventListener('click', resetForm);
-  form.addEventListener('input', () => {
-    confirmation = undefined;
-    if (pendingEnable) resetForm();
-    else refreshPreview();
-  });
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (pendingEnable) {
-      apply({ type: 'setEnabled', id: pendingEnable.id, enabled: true });
-    } else if (editing) {
-      apply({ type: 'update', id: editing.id, kind: kind.value, target: target.value });
-    } else {
-      apply({ type: 'add', symbol: pair.symbol, kind: kind.value, target: target.value });
+    for (const ruleKind of Object.keys(labels)) {
+      const group = rules.filter(r => r.kind === ruleKind);
+      if (!group.length) continue;
+      const h = document.createElement('h3'); h.textContent = labels[ruleKind] + ' · ' + group.length + ' 档'; list.append(h);
+      for (const rule of group) {
+        const row = document.createElement('article'); row.className = 'tier'; row.dataset.status = rule.status; row.dataset.id = rule.id;
+        const title = document.createElement('span'); title.textContent = labels[rule.kind];
+        const value = document.createElement('strong'); value.textContent = signs[rule.kind] + ' ' + format(rule.target) + ' USDT';
+        const tag = document.createElement('span'); tag.className = 'tier-status'; tag.textContent = statuses[rule.status];
+        const actions = document.createElement('div'); actions.className = 'tier-actions';
+        actions.append(button('编辑', () => openEditor(rule)));
+        actions.append(button(rule.status === 'enabled' ? '暂停' : '启用', () => commit({type:'setEnabled',id:rule.id,enabled:rule.status !== 'enabled'},rule)));
+        actions.append(button('删除', () => commit({type:'delete',id:rule.id})));
+        row.append(title,tag,value,actions);
+        const match = rule.status === 'triggered' && records.find(record => record.ruleId === rule.id);
+        if (match) {
+          const note = document.createElement('small'); note.textContent = '触发价 ' + format(match.price) + ' · ' + when(match.timeMs); row.append(note);
+        }
+        list.append(row);
+      }
     }
+  }
+  function selectKind(value) {
+    kind = value;
+    for (const b of form.querySelectorAll('[data-kind]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.kind === kind)); b.disabled = enabling;
+    }
+    $('#editor-heading').textContent = (enabling ? '启用' : editing ? '编辑' : '新增') + labels[kind] + '档位';
+  }
+  function openEditor(rule, enable = false) {
+    editing = rule; enabling = enable; confirmation = undefined; revision++;
+    $('#editor-error').textContent = ''; warning.hidden = true;
+    $('#editor-pair').textContent = pair.base + ' / ' + pair.quote;
+    target.value = rule ? format(rule.target) : ''; target.readOnly = enable;
+    selectKind(rule?.kind || 'buy'); updateActions();
+    window.tickViews.open(editor);
+    if (!enable) target.focus();
+    if (!enable) preview();
+  }
+  function updateActions() {
+    $('#cancel-rule').textContent = confirmation ? '返回修改' : '取消';
+    $('#submit-rule').textContent = confirmation ? '仍然保存并触发' : '保存档位';
+    $('#submit-rule').classList.toggle('warn-action', Boolean(confirmation));
+  }
+  function cleanTarget() {
+    const value = target.value.trim();
+    return /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(value) ? value.replaceAll(',', '') : value;
+  }
+  function explain(price) {
+    warning.hidden = false;
+    warning.querySelector('p').textContent = (price || quote?.price || '') + ' ' + signs[kind] + ' ' + format(cleanTarget()) + '，保存或重新启用后该档会立即触发一次并写入记录。';
+  }
+  async function preview() {
+    const seq = ++revision;
+    if (confirmation || enabling) return;
+    warning.hidden = true;
+    if (!cleanTarget() || (editing && editing.status !== 'enabled')) return;
+    try {
+      const met = await invoke('preview_rule', {symbol:pair.symbol,kind,target:cleanTarget()});
+      if (met && seq === revision && !confirmation) explain();
+    } catch { /* Invalid or incomplete input is checked on submit. */ }
+  }
+  async function commit(edit, rule) {
+    if (busy) return;
+    busy = true;
+    const out = editor.open ? $('#editor-error') : error; out.textContent = '';
+    try {
+      const result = await invoke('edit_rule', {edit, confirmation:editor.open ? confirmation : null});
+      if (result.status === 'confirm') {
+        if (!editor.open) openEditor(rule,true);
+        confirmation = result.token; revision++; explain(result.price); updateActions(); return;
+      }
+      if (editor.open) editor.close();
+      await refreshRules();
+    } catch (failure) { out.textContent = String(failure); }
+    finally { busy = false; }
+  }
+  async function showPair(selected) {
+    pair = selected; error.textContent = '';
+    $('#rule-heading').textContent = pair.base + ' / ' + pair.quote + ' · 到价提醒';
+    window.tickViews.open(dialog);
+    const [pairs, rows] = await Promise.all([invoke('list_watchlist'),invoke('quote_snapshot')]);
+    if (pair !== selected) return;
+    select.replaceChildren(...pairs.map(p => new Option(p.base + ' / ' + p.quote, p.symbol)));
+    select.value = pair.symbol; showQuote(rows); await refreshRules();
+  }
+  window.addEventListener('edit-alerts', event => showPair(event.detail).catch(f => { error.textContent = String(f); }));
+  select.addEventListener('change', async () => {
+    const selected = (await invoke('list_watchlist')).find(p => p.symbol === select.value);
+    if (selected) showPair(selected).catch(f => { error.textContent = String(f); });
   });
-
+  window.addEventListener('tick-quotes', event => { if (dialog.open) showQuote(event.detail); });
+  $('#new-rule').addEventListener('click', () => openEditor());
+  for (const b of form.querySelectorAll('[data-kind]')) b.addEventListener('click', () => { confirmation = undefined; selectKind(b.dataset.kind); updateActions(); preview(); });
+  target.addEventListener('input', () => { confirmation = undefined; updateActions(); preview(); });
+  $('#cancel-rule').addEventListener('click', () => {
+    if (confirmation && !enabling) { confirmation = undefined; revision++; warning.hidden = true; updateActions(); target.focus(); }
+    else editor.close();
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const edit = enabling ? {type:'setEnabled',id:editing.id,enabled:true} : editing
+      ? {type:'update',id:editing.id,kind,target:cleanTarget()} : {type:'add',symbol:pair.symbol,kind,target:cleanTarget()};
+    commit(edit, editing);
+  });
+  $('#rules-history').addEventListener('click', () => $('#open-history').click());
+  const historyDialog = $('#history-dialog'), history = $('#history'), historyEmpty = $('#history-empty'), historyError = $('#history-error');
   async function refreshHistory() {
     try {
       const records = await invoke('alert_history');
@@ -181,7 +150,7 @@
         label.textContent = `${record.pair.base}/${record.pair.quote} ${labels[record.kind]} ${record.target}`;
         const detail = document.createElement('span');
         detail.className = 'muted';
-        detail.textContent = `触发价 ${record.price} · ${timeFormat.format(record.timeMs)}${record.recovered ? ' · 恢复后检测到' : ''}`;
+        detail.textContent = `触发价 ${record.price} · ${when(record.timeMs)}${record.recovered ? ' · 恢复后检测到' : ''}`;
         row.append(label, detail);
         return row;
       }));

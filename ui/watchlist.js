@@ -8,10 +8,6 @@
   const results = document.querySelector('#search-results');
   const searchStatus = document.querySelector('#search-status');
   const searchError = document.querySelector('#search-error');
-  const pairDialog = document.querySelector('#pair-dialog');
-  const pairError = document.querySelector('#pair-error');
-  const moveUp = document.querySelector('#move-up');
-  const moveDown = document.querySelector('#move-down');
   const removeDialog = document.querySelector('#remove-dialog');
   const removeMessage = document.querySelector('#remove-message');
   const removeError = document.querySelector('#remove-error');
@@ -20,22 +16,11 @@
   let searchTimer;
   let matches = [];
   let saving = false;
-  let selectedPair;
   let pendingRemoval;
   let watchlist = [];
   let quotes = new Map();
 
   const name = (pair) => `${pair.base}/${pair.quote}`;
-
-  function showPair(pair) {
-    selectedPair = pair;
-    const index = watchlist.findIndex((item) => item.symbol === pair.symbol);
-    document.querySelector('#pair-heading').textContent = name(pair);
-    moveUp.disabled = index === 0;
-    moveDown.disabled = index === watchlist.length - 1;
-    pairError.textContent = '';
-    window.tickViews.open(pairDialog);
-  }
 
   function quoteRow(pair) {
     const item = document.createElement('li');
@@ -45,7 +30,7 @@
     row.className = 'quote-grid quote-row';
     row.title = `管理 ${name(pair)}`;
     row.setAttribute('aria-haspopup', 'dialog');
-    row.addEventListener('click', () => showPair(pair));
+    row.addEventListener('click', () => window.dispatchEvent(new CustomEvent('edit-alerts', { detail: pair })));
     const symbol = document.createElement('span');
     symbol.className = 'symbol-cell';
     const ticker = document.createElement('strong');
@@ -147,20 +132,6 @@
     (row?.firstElementChild ?? document.querySelector('#add-first')).focus();
   }
 
-  async function moveSelected(up) {
-    const { symbol } = selectedPair;
-    if (await edit({ type: 'move', symbol, up }, pairError) && pairDialog.open && selectedPair.symbol === symbol) {
-      pairDialog.close();
-      focusRow(watchlist.findIndex((pair) => pair.symbol === symbol));
-    }
-  }
-
-  moveUp.addEventListener('click', () => moveSelected(true));
-  moveDown.addEventListener('click', () => moveSelected(false));
-  document.querySelector('#open-rules').addEventListener('click', () => {
-    window.dispatchEvent(new CustomEvent('edit-alerts', { detail: selectedPair }));
-  });
-  document.querySelector('#remove-pair').addEventListener('click', () => requestRemoval(selectedPair));
   async function requestRemoval(pair) {
     pendingRemoval = pair;
     removeMessage.textContent = '正在读取提醒配置…';
@@ -185,7 +156,6 @@
     confirmRemove.disabled = true;
     if (await edit({ type: 'remove', symbol: pair.symbol }, removeError)) {
       if (removeDialog.open && pendingRemoval === pair) removeDialog.close();
-      if (pairDialog.open && selectedPair === pair) pairDialog.close();
       if (!document.querySelector('dialog[open]')) focusRow(index);
     } else {
       confirmRemove.disabled = false;
@@ -349,6 +319,7 @@
   function setQuotes(rows) {
     quotes = new Map(rows.map((row) => [row.symbol, row]));
     displayQuotes();
+    window.dispatchEvent(new CustomEvent("tick-quotes", { detail: rows }));
   }
   window.__TAURI__.event.listen('quotes', ({ payload }) => setQuotes(payload))
     .then(() => invoke('quote_snapshot'))
