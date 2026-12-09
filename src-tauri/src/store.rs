@@ -60,6 +60,8 @@ pub struct Trigger {
 #[serde(default, rename_all = "camelCase")]
 pub struct WindowSettings {
     pub position: Option<[i32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logical_position: Option<[i32; 2]>,
     pub always_on_top: bool,
     pub opacity: u8,
 }
@@ -68,6 +70,7 @@ impl Default for WindowSettings {
     fn default() -> Self {
         Self {
             position: None,
+            logical_position: None,
             always_on_top: false,
             opacity: 100,
         }
