@@ -8,20 +8,14 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 main { padding: 22px; }
-header, .quote { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 header { margin-bottom: 17px; }
 h1 { margin: 0; font-size: 18px; }
 .muted { color: #a6b2c3; }
-.quote {
-  padding: 16px;
-  background: #1c2633;
-  border: 1px solid #324154;
-  border-radius: 10px;
-}
-.numbers { display: grid; text-align: right; font-variant-numeric: tabular-nums; }
-#price { font-size: 20px; }
-#change { color: #77d9b5; }
-#change[data-negative="true"], #error { color: #ffadb4; }
+.numbers { display: grid; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+.quote-notice { color: #77d9b5; font-size: 12px; }
+.quote-notice[data-negative="true"], .error { color: #ffadb4; }
+.numbers[data-stale="true"] .quote-notice, .numbers[data-waiting="true"] .quote-notice { color: #a6b2c3; }
 button {
   font: inherit;
   color: inherit;
@@ -31,7 +25,6 @@ button {
   padding: 7px 12px;
   cursor: pointer;
 }
-#next { margin-top: 14px; }
 button:hover { background: #32465d; }
 button:focus-visible { outline: 2px solid #77d9b5; outline-offset: 3px; }
 button:disabled { opacity: .45; cursor: default; }

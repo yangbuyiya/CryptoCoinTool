@@ -136,6 +136,42 @@ impl Market {
         self.quotes.lock().unwrap().clone()
     }
 
+    pub fn demo_update(
+        &self,
+        symbol: &str,
+        price: Decimal,
+        change: Option<Decimal>,
+        stale: bool,
+    ) -> Result<Quote, String> {
+        if !self.demo {
+            return Err("行情模拟只在测试模式中可用".into());
+        }
+        let mut quotes = self.quotes.lock().unwrap();
+        if self
+            .subscriptions
+            .borrow()
+            .symbols
+            .binary_search_by(|item| item.as_str().cmp(symbol))
+            .is_err()
+        {
+            return Err("请先将交易对加入自选".into());
+        }
+        let now = now_ms();
+        let time_ms = if stale {
+            now.saturating_sub(MAX_QUOTE_AGE_MS + 1)
+        } else {
+            now
+        };
+        let quote = Quote {
+            symbol: symbol.into(),
+            price,
+            change,
+            time_ms,
+        };
+        quotes.insert(symbol.into(), quote.clone());
+        Ok(quote)
+    }
+
     fn accept(&self, revision: u64, quote: Quote) -> bool {
         let mut quotes = self.quotes.lock().unwrap();
         let subscribed = self.subscriptions.borrow();

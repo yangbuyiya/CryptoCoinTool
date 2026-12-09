@@ -5,25 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Crypto Coin Tool</title>
   <link rel="stylesheet" href="app.css">
-  <script src="app.js" defer></script>
   <script src="watchlist.js" defer></script>
 </head>
 <body>
   <main>
-    <header><h1>自选行情</h1><span class="muted">模拟行情</span></header>
+    <header><h1>自选行情</h1><span class="muted">USDT 现货</span></header>
     <label class="sr-only" for="market-search">搜索现货交易对</label>
     <input id="market-search" type="search" placeholder="搜索交易对，如 BTC" autocomplete="off">
     <ul id="search-results" aria-label="搜索结果"></ul>
     <ul id="watchlist" aria-label="自选列表"></ul>
     <p id="watchlist-empty" class="muted">添加第一个自选交易对。</p>
     <p id="watchlist-error" class="error" role="alert"></p>
-    <section class="quote" aria-label="最新报价" aria-live="polite">
-      <strong id="symbol">—</strong>
-      <div class="numbers"><strong id="price">—</strong><span id="change">—</span></div>
-    </section>
-    <button id="next" type="button">下一笔模拟报价</button>
-    <button id="minimize-sample" type="button">最小化后更新报价</button>
-    <p id="error" role="alert"></p>
   </main>
 </body>
 </html>

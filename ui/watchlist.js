@@ -9,6 +9,7 @@
   let searchTimer;
   let saving = false;
   let watchlist = [];
+  let quotes = new Map();
 
   const name = (pair) => `${pair.base}/${pair.quote}`;
 
@@ -45,6 +46,7 @@
     empty.hidden = pairs.length > 0;
     list.replaceChildren(...pairs.map((pair, index) => {
       const row = document.createElement('li');
+      row.dataset.symbol = pair.symbol;
       const label = document.createElement('strong');
       label.textContent = name(pair);
       const actions = document.createElement('div');
@@ -55,9 +57,37 @@
       up.disabled = index === 0;
       down.disabled = index === pairs.length - 1;
       actions.append(up, down, button('移除', () => edit({ type: 'remove', symbol: pair.symbol }), `移除 ${name(pair)}`));
-      row.append(label, actions);
+      const numbers = document.createElement('div');
+      numbers.className = 'numbers';
+      const price = document.createElement('strong');
+      price.className = 'quote-price';
+      const notice = document.createElement('span');
+      notice.className = 'quote-notice';
+      numbers.append(price, notice);
+      row.append(label, numbers, actions);
       return row;
     }));
+    displayQuotes();
+  }
+
+  function displayQuotes() {
+    for (const row of list.children) {
+      const quote = quotes.get(row.dataset.symbol);
+      const numbers = row.querySelector('.numbers');
+      const notice = row.querySelector('.quote-notice');
+      row.querySelector('.quote-price').textContent = quote?.price ?? '—';
+      numbers.dataset.stale = String(Boolean(quote?.stale));
+      numbers.dataset.waiting = String(!quote?.price);
+      notice.dataset.negative = String(Boolean(quote?.negative));
+      notice.textContent = quote?.price
+        ? [quote.change ?? '—', quote.stale ? '已过期' : ''].filter(Boolean).join(' · ')
+        : '等待报价';
+    }
+  }
+
+  function setQuotes(rows) {
+    quotes = new Map(rows.map((row) => [row.symbol, row]));
+    displayQuotes();
   }
 
   search.addEventListener('input', () => {
@@ -94,4 +124,8 @@
   invoke('list_watchlist').then(render).catch((failure) => {
     error.textContent = String(failure);
   });
+  window.__TAURI__.event.listen('quotes', ({ payload }) => setQuotes(payload))
+    .then(() => invoke('quote_snapshot'))
+    .then(setQuotes)
+    .catch((failure) => { error.textContent = String(failure); });
 })();

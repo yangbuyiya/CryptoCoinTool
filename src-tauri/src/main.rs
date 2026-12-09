@@ -1,11 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use crypto_coin_tool::{
-    market::Market,
+    market::{self, Market},
+    quotes::{self, Row},
     store::{Pair, Store},
     watchlist::{self, WatchlistEdit},
 };
-use serde::Serialize;
+use rust_decimal::Decimal;
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
@@ -40,52 +41,73 @@ async fn edit_watchlist(
     Ok(store.config().watchlist.clone())
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SampleQuote {
-    symbol: &'static str,
-    price: &'static str,
-    change: &'static str,
+#[tauri::command]
+fn quote_snapshot(
+    store: tauri::State<'_, Mutex<Store>>,
+    market: tauri::State<'_, Arc<Market>>,
+) -> Vec<Row> {
+    read_rows(&store, &market)
 }
 
 #[tauri::command]
-fn sample_quote(app: tauri::AppHandle, step: usize) -> SampleQuote {
-    let (price, change) = [
-        ("68,450.20", "+2.30%"),
-        ("65,100.00", "−1.06%"),
-        ("64,900.00", "−1.36%"),
-    ][step % 3];
-    let quote = SampleQuote {
-        symbol: "BTC/USDT",
-        price,
-        change,
-    };
-    if let Err(error) =
-        desktop::update_summary(&app, &format!("BTC {} {}", quote.price, quote.change))
-    {
-        eprintln!("无法更新系统栏报价：{error}");
-    }
-    quote
-}
-
-#[tauri::command]
-fn minimize_with_sample(
-    app: tauri::AppHandle,
-    window: tauri::WebviewWindow,
-    step: usize,
+fn demo_quote(
+    market: tauri::State<'_, Arc<Market>>,
+    symbol: String,
+    price: String,
+    change: Option<String>,
+    stale: bool,
 ) -> Result<(), String> {
-    window.minimize().map_err(|error| error.to_string())?;
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_secs(3));
-        let quote = sample_quote(app.clone(), step);
-        desktop::notify(
-            &app,
-            "模拟到价提醒",
-            &format!("{} {}", quote.symbol, quote.price),
-        );
-        let _ = window.emit("sample-quote", quote);
-    });
+    let price = Decimal::from_str_exact(&price).map_err(|_| "模拟价格无效")?;
+    if price <= Decimal::ZERO {
+        return Err("模拟价格应大于零".into());
+    }
+    let change = change
+        .as_deref()
+        .map(Decimal::from_str_exact)
+        .transpose()
+        .map_err(|_| "模拟涨跌幅无效")?;
+    market.demo_update(&symbol, price, change, stale)?;
     Ok(())
+}
+
+fn read_rows(store: &Mutex<Store>, market: &Market) -> Vec<Row> {
+    let store = store.lock().unwrap();
+    quotes::rows(
+        &store.config().watchlist,
+        &market.quotes(),
+        market::now_ms(),
+    )
+}
+
+fn publish_quotes(app: tauri::AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut previous_title = String::new();
+        let mut previous_visible_rows = None;
+        loop {
+            let rows = read_rows(&app.state::<Mutex<Store>>(), &app.state::<Arc<Market>>());
+            let title = quotes::summary(&rows, desktop::APP_TITLE);
+            if title != previous_title {
+                if let Err(error) = desktop::update_summary(&app, &title) {
+                    eprintln!("无法更新系统栏行情：{error}");
+                } else {
+                    previous_title = title;
+                }
+            }
+            let Some(window) = app.get_webview_window("main") else {
+                break;
+            };
+            if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true) {
+                if previous_visible_rows.as_ref() != Some(&rows)
+                    && window.emit("quotes", &rows).is_ok()
+                {
+                    previous_visible_rows = Some(rows);
+                }
+            } else {
+                previous_visible_rows = None;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(850)).await;
+        }
+    });
 }
 
 fn main() {
@@ -109,14 +131,15 @@ fn main() {
             desktop::install_menu_bar(app)?;
             #[cfg(not(target_os = "macos"))]
             desktop::update_summary(app.handle(), desktop::APP_TITLE)?;
+            publish_quotes(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            sample_quote,
-            minimize_with_sample,
             list_watchlist,
             search_pairs,
-            edit_watchlist
+            edit_watchlist,
+            quote_snapshot,
+            demo_quote
         ])
         .run(tauri::generate_context!())
         .expect("无法启动桌面应用");
