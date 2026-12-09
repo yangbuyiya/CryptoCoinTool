@@ -10,7 +10,7 @@
 </head>
 <body>
   <main>
-    <header><h1>自选行情</h1><span class="muted">USDT 现货</span></header>
+    <header><h1>自选行情</h1><button id="open-history" type="button">提醒记录</button></header>
     <label class="sr-only" for="market-search">搜索现货交易对</label>
     <input id="market-search" type="search" placeholder="搜索交易对，如 BTC" autocomplete="off">
     <ul id="search-results" aria-label="搜索结果"></ul>
@@ -39,6 +39,12 @@
       </div>
     </form>
     <p id="rule-error" class="error" role="alert"></p>
+  </dialog>
+  <dialog id="history-dialog" aria-labelledby="history-heading">
+    <header><h2 id="history-heading">提醒记录</h2><button id="close-history" type="button">完成</button></header>
+    <ol id="history" aria-label="最近触发记录"></ol>
+    <p id="history-empty" class="muted">暂无触发记录。</p>
+    <p id="history-error" class="error" role="alert"></p>
   </dialog>
 </body>
 </html>

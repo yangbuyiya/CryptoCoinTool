@@ -2,9 +2,9 @@
 
 use crypto_coin_tool::{
     alerts,
-    market::{self, Market},
+    market::{self, Market, Quote},
     quotes::{self, Row},
-    store::{Pair, Rule, RuleKind, Store},
+    store::{Pair, Rule, RuleKind, Store, Trigger},
     watchlist::{self, WatchlistEdit},
 };
 use rust_decimal::Decimal;
@@ -27,11 +27,45 @@ fn list_rules(store: tauri::State<'_, Mutex<Store>>, symbol: String) -> Vec<Rule
 }
 
 #[tauri::command]
-fn edit_rule(store: tauri::State<'_, Mutex<Store>>, edit: alerts::Edit) -> Result<(), String> {
+fn edit_rule(
+    app: tauri::AppHandle,
+    store: tauri::State<'_, Mutex<Store>>,
+    market: tauri::State<'_, Arc<Market>>,
+    edit: alerts::Edit,
+) -> Result<(), String> {
+    let triggered = store.lock().unwrap().edit(|config| {
+        let Some(id) = alerts::apply(config, edit)? else {
+            return Ok(Vec::new());
+        };
+        let Some(rule) = config.rules.iter().find(|rule| rule.id == id) else {
+            return Ok(Vec::new());
+        };
+        let Some(quote) = market.quote(&rule.pair.symbol) else {
+            return Ok(Vec::new());
+        };
+        Ok(alerts::record_matches(
+            config,
+            &quote,
+            market::now_ms(),
+            false,
+            Some(id),
+        ))
+    })?;
+    deliver_alerts(&app, &triggered);
+    Ok(())
+}
+
+#[tauri::command]
+fn alert_history(store: tauri::State<'_, Mutex<Store>>) -> Vec<Trigger> {
     store
         .lock()
         .unwrap()
-        .edit(|config| alerts::apply(config, edit))
+        .config()
+        .history
+        .iter()
+        .rev()
+        .cloned()
+        .collect()
 }
 
 #[tauri::command]
@@ -43,8 +77,8 @@ fn preview_rule(
 ) -> Result<bool, String> {
     let target = alerts::parse_target(&target)?;
     Ok(market
-        .quotes()
-        .get(&symbol)
+        .quote(&symbol)
+        .as_ref()
         .is_some_and(|quote| alerts::matches(kind, target, quote, market::now_ms())))
 }
 
@@ -87,6 +121,7 @@ fn quote_snapshot(
 
 #[tauri::command]
 fn demo_quote(
+    app: tauri::AppHandle,
     market: tauri::State<'_, Arc<Market>>,
     symbol: String,
     price: String,
@@ -102,8 +137,65 @@ fn demo_quote(
         .map(Decimal::from_str_exact)
         .transpose()
         .map_err(|_| "模拟涨跌幅无效")?;
-    market.demo_update(&symbol, price, change, stale)?;
+    let (quote, recovered) = market.demo_update(&symbol, price, change, stale)?;
+    handle_quote(&app, &market, &quote, recovered)
+}
+
+fn handle_quote(
+    app: &tauri::AppHandle,
+    market: &Market,
+    quote: &Quote,
+    recovered: bool,
+) -> Result<(), String> {
+    let triggered = {
+        let store = app.state::<Mutex<Store>>();
+        let mut store = store.lock().unwrap();
+        if market.quote(&quote.symbol).as_ref() != Some(quote) {
+            return Ok(());
+        }
+        if !store.config().rules.iter().any(|rule| {
+            rule.pair.symbol == quote.symbol
+                && rule.status == crypto_coin_tool::store::RuleStatus::Enabled
+        }) {
+            return Ok(());
+        }
+        store.edit(|config| {
+            Ok(alerts::record_matches(
+                config,
+                quote,
+                market::now_ms(),
+                recovered,
+                None,
+            ))
+        })?
+    };
+    deliver_alerts(app, &triggered);
     Ok(())
+}
+
+fn deliver_alerts(app: &tauri::AppHandle, records: &[Trigger]) {
+    for item in records {
+        let kind = match item.kind {
+            RuleKind::Buy => "买入价提醒",
+            RuleKind::TakeProfit => "预计止盈价提醒",
+        };
+        let recovered = if item.recovered {
+            " · 恢复后检测到"
+        } else {
+            ""
+        };
+        let title = format!("{}/{} {kind}", item.pair.base, item.pair.quote);
+        let message = format!(
+            "目标 {} · 当前 {} {}{recovered}",
+            quotes::format_price(item.target),
+            quotes::format_price(item.price),
+            item.pair.quote
+        );
+        desktop::notify(app, &title, &message);
+    }
+    if !records.is_empty() {
+        let _ = app.emit("alerts-changed", ());
+    }
 }
 
 fn read_rows(store: &Mutex<Store>, market: &Market) -> Vec<Row> {
@@ -162,7 +254,16 @@ fn main() {
             market.set_pairs(&store.config().watchlist);
             app.manage(market.clone());
             app.manage(Mutex::new(store));
-            tauri::async_runtime::spawn(async move { market.run(|_| {}).await });
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                market
+                    .run(|quote, recovered| {
+                        if let Err(error) = handle_quote(&handle, &market, quote, recovered) {
+                            eprintln!("无法记录价格提醒：{error}");
+                        }
+                    })
+                    .await;
+            });
             #[cfg(target_os = "macos")]
             desktop::install_menu_bar(app)?;
             #[cfg(not(target_os = "macos"))]
@@ -178,7 +279,8 @@ fn main() {
             demo_quote,
             list_rules,
             edit_rule,
-            preview_rule
+            preview_rule,
+            alert_history
         ])
         .run(tauri::generate_context!())
         .expect("无法启动桌面应用");

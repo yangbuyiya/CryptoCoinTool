@@ -1,6 +1,6 @@
 use crate::{
     market::Quote,
-    store::{Config, Rule, RuleKind, RuleStatus},
+    store::{Config, Rule, RuleKind, RuleStatus, Trigger},
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -43,7 +43,7 @@ pub enum Edit {
     },
 }
 
-pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
+pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
     match edit {
         Edit::Add {
             symbol,
@@ -66,11 +66,13 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
                 target,
                 status: RuleStatus::Enabled,
             });
+            return Ok(Some(id));
         }
         Edit::Update { id, kind, target } => {
             let rule = find_rule(config, id)?;
             rule.kind = kind;
             rule.target = parse_target(&target)?;
+            return Ok(Some(id));
         }
         Edit::SetEnabled { id, enabled } => {
             let rule = config
@@ -86,6 +88,9 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
             } else {
                 RuleStatus::Paused
             };
+            if enabled {
+                return Ok(Some(id));
+            }
         }
         Edit::Delete { id } => {
             let index = config
@@ -96,7 +101,49 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<(), String> {
             config.rules.remove(index);
         }
     }
-    Ok(())
+    Ok(None)
+}
+
+pub fn record_matches(
+    config: &mut Config,
+    quote: &Quote,
+    now: u64,
+    recovered: bool,
+    only_rule: Option<u64>,
+) -> Vec<Trigger> {
+    let Some(pair) = config
+        .watchlist
+        .iter()
+        .find(|pair| pair.symbol == quote.symbol)
+    else {
+        return Vec::new();
+    };
+    let mut triggered = Vec::new();
+    for rule in &mut config.rules {
+        if rule.pair != *pair
+            || rule.status != RuleStatus::Enabled
+            || only_rule.is_some_and(|id| id != rule.id)
+            || !matches(rule.kind, rule.target, quote, now)
+        {
+            continue;
+        }
+        rule.status = RuleStatus::Triggered;
+        triggered.push(Trigger {
+            rule_id: rule.id,
+            pair: rule.pair.clone(),
+            kind: rule.kind,
+            target: rule.target,
+            price: quote.price,
+            time_ms: now,
+            recovered,
+        });
+    }
+    if !triggered.is_empty() {
+        config.history.extend(triggered.iter().cloned());
+        let excess = config.history.len().saturating_sub(100);
+        config.history.drain(..excess);
+    }
+    triggered
 }
 
 fn find_rule(config: &mut Config, id: u64) -> Result<&mut Rule, String> {
@@ -198,5 +245,50 @@ mod tests {
         assert_eq!(config.rules[1].target, Decimal::new(75000, 0));
         apply(&mut config, Edit::Delete { id: 1 }).unwrap();
         assert_eq!(config.rules[0].id, 2);
+    }
+
+    #[test]
+    fn records_each_crossed_tier_once_and_recovers_after_restart() {
+        use crate::store::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let mut store = Store::open(file.clone()).unwrap();
+        store
+            .edit(|config| {
+                config.watchlist.push(demo_catalog()[0].clone());
+                for target in ["65000", "62000"] {
+                    apply(
+                        config,
+                        Edit::Add {
+                            symbol: "BTCUSDT".into(),
+                            kind: RuleKind::Buy,
+                            target: target.into(),
+                        },
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let quote = Quote {
+            symbol: "BTCUSDT".into(),
+            price: Decimal::new(61900, 0),
+            change: None,
+            time_ms: 1000,
+        };
+        assert_eq!(
+            store
+                .edit(|c| Ok(record_matches(c, &quote, 1000, true, None)))
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(store.config().history.iter().all(|record| record.recovered));
+        drop(store);
+        let mut restored = Store::open(file).unwrap();
+        assert!(restored
+            .edit(|c| Ok(record_matches(c, &quote, 1001, false, None)))
+            .unwrap()
+            .is_empty());
+        assert_eq!(restored.config().history.len(), 2);
     }
 }

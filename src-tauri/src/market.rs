@@ -136,13 +136,17 @@ impl Market {
         self.quotes.lock().unwrap().clone()
     }
 
+    pub fn quote(&self, symbol: &str) -> Option<Quote> {
+        self.quotes.lock().unwrap().get(symbol).cloned()
+    }
+
     pub fn demo_update(
         &self,
         symbol: &str,
         price: Decimal,
         change: Option<Decimal>,
         stale: bool,
-    ) -> Result<Quote, String> {
+    ) -> Result<(Quote, bool), String> {
         if !self.demo {
             return Err("行情模拟只在测试模式中可用".into());
         }
@@ -168,30 +172,31 @@ impl Market {
             change,
             time_ms,
         };
-        quotes.insert(symbol.into(), quote.clone());
-        Ok(quote)
+        let previous = quotes.insert(symbol.into(), quote.clone());
+        Ok((quote, previous.is_some_and(|old| !old.fresh_at(now))))
     }
 
-    fn accept(&self, revision: u64, quote: Quote) -> bool {
+    fn accept(&self, revision: u64, quote: Quote) -> Option<bool> {
         let mut quotes = self.quotes.lock().unwrap();
         let subscribed = self.subscriptions.borrow();
+        let now = now_ms();
         if revision != subscribed.revision
             || subscribed.symbols.binary_search(&quote.symbol).is_err()
-            || !quote.fresh_at(now_ms())
+            || !quote.fresh_at(now)
         {
-            return false;
+            return None;
         }
         if quotes
             .get(&quote.symbol)
             .is_some_and(|previous| previous.time_ms >= quote.time_ms)
         {
-            return false;
+            return None;
         }
-        quotes.insert(quote.symbol.clone(), quote);
-        true
+        let previous = quotes.insert(quote.symbol.clone(), quote);
+        Some(previous.is_some_and(|old| !old.fresh_at(now)))
     }
 
-    pub async fn run(&self, on_quote: impl Fn(&Quote) + Send + Sync) {
+    pub async fn run(&self, on_quote: impl Fn(&Quote, bool) + Send + Sync) {
         if self.demo {
             return;
         }
@@ -205,8 +210,8 @@ impl Market {
                 continue;
             }
             let deliver = |quote: Quote| {
-                if self.accept(active.revision, quote.clone()) {
-                    on_quote(&quote);
+                if let Some(recovered) = self.accept(active.revision, quote.clone()) {
+                    on_quote(&quote, recovered);
                 }
             };
             tokio::select! {
@@ -399,12 +404,12 @@ mod tests {
             change: None,
             time_ms: now_ms(),
         };
-        assert!(market.accept(1, quote.clone()));
-        assert!(!market.accept(1, quote.clone()));
+        assert_eq!(market.accept(1, quote.clone()), Some(false));
+        assert!(market.accept(1, quote.clone()).is_none());
         market.set_pairs(&[]);
         market.set_pairs(&pairs[..1]);
-        assert!(!market.accept(1, quote.clone()));
-        assert!(market.accept(3, quote));
+        assert!(market.accept(1, quote.clone()).is_none());
+        assert_eq!(market.accept(3, quote), Some(false));
     }
 
     #[test]

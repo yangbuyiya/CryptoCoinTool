@@ -10,6 +10,11 @@
   const cancel = document.querySelector('#cancel-rule');
   const preview = document.querySelector('#rule-preview');
   const error = document.querySelector('#rule-error');
+  const historyDialog = document.querySelector('#history-dialog');
+  const history = document.querySelector('#history');
+  const historyEmpty = document.querySelector('#history-empty');
+  const historyError = document.querySelector('#history-error');
+  const timeFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
   const labels = { buy: '跌到 ≤', takeProfit: '止盈 ≥' };
   const statuses = { enabled: '监测中', paused: '已暂停', triggered: '已触发' };
   let pair;
@@ -154,4 +159,40 @@
       apply({ type: 'add', symbol: pair.symbol, kind: kind.value, target: target.value });
     }
   });
+
+  async function refreshHistory() {
+    try {
+      const records = await invoke('alert_history');
+      historyError.textContent = '';
+      historyEmpty.hidden = records.length > 0;
+      history.replaceChildren(...records.map((record) => {
+        const row = document.createElement('li');
+        row.className = 'rule-row';
+        const label = document.createElement('strong');
+        label.textContent = `${record.pair.base}/${record.pair.quote} ${labels[record.kind]} ${record.target}`;
+        const detail = document.createElement('span');
+        detail.className = 'muted';
+        detail.textContent = `触发价 ${record.price} · ${timeFormat.format(record.timeMs)}${record.recovered ? ' · 恢复后检测到' : ''}`;
+        row.append(label, detail);
+        return row;
+      }));
+    } catch (failure) {
+      historyError.textContent = String(failure);
+    }
+  }
+
+  function refreshOpenDialogs() {
+    if (document.hidden) return;
+    if (dialog.open) refreshRules().catch((failure) => { error.textContent = String(failure); });
+    if (historyDialog.open) refreshHistory();
+  }
+
+  document.querySelector('#open-history').addEventListener('click', () => {
+    historyDialog.showModal();
+    refreshHistory();
+  });
+  document.querySelector('#close-history').addEventListener('click', () => historyDialog.close());
+  document.addEventListener('visibilitychange', refreshOpenDialogs);
+  window.__TAURI__.event.listen('alerts-changed', refreshOpenDialogs)
+    .catch((failure) => { error.textContent = String(failure); });
 })();
