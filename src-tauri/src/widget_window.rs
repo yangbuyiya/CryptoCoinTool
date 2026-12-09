@@ -61,16 +61,30 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let settings = window_settings(app.state());
     window.set_always_on_top(settings.always_on_top)?;
     if let Some(saved) = settings.position {
-        let size = window.outer_size()?;
-        let position = window.available_monitors()?.iter().find_map(|monitor| {
+        let logical_size = window
+            .outer_size()?
+            .to_logical::<f64>(window.scale_factor()?);
+        let monitors = window.available_monitors()?;
+        let place_on = |monitor: &tauri::Monitor, keep_monitor| {
+            let size = logical_size.to_physical::<u32>(monitor.scale_factor());
             let area = monitor.work_area();
             fit_window(
                 saved,
                 [size.width, size.height],
                 [area.position.x, area.position.y],
                 [area.size.width, area.size.height],
+                keep_monitor,
             )
-        });
+        };
+        let position = monitors
+            .iter()
+            .find(|monitor| {
+                let origin = monitor.position();
+                let size = monitor.size();
+                contains_point(saved, [origin.x, origin.y], [size.width, size.height])
+            })
+            .and_then(|monitor| place_on(monitor, true))
+            .or_else(|| monitors.iter().find_map(|monitor| place_on(monitor, false)));
         if let Some([x, y]) = position {
             window.set_position(PhysicalPosition::new(x, y))?;
         } else {
@@ -124,18 +138,26 @@ fn save_position(app: &AppHandle, position: [i32; 2]) {
     }
 }
 
+fn contains_point(point: [i32; 2], origin: [i32; 2], size: [u32; 2]) -> bool {
+    (0..2).all(|axis| {
+        let offset = i64::from(point[axis]) - i64::from(origin[axis]);
+        (0..i64::from(size[axis])).contains(&offset)
+    })
+}
+
 fn fit_window(
     saved: [i32; 2],
     window: [u32; 2],
     origin: [i32; 2],
     area: [u32; 2],
+    keep_monitor: bool,
 ) -> Option<[i32; 2]> {
     let fit = |axis: usize| {
         let start = i64::from(origin[axis]);
         let end = start + i64::from(area[axis]);
         let anchor = i64::from(saved[axis]);
         let length = i64::from(window[axis]);
-        if anchor >= end || anchor + length <= start {
+        if !keep_monitor && (anchor >= end || anchor + length <= start) {
             return None;
         }
         i32::try_from(anchor.clamp(start, (end - length).max(start))).ok()
@@ -145,21 +167,49 @@ fn fit_window(
 
 #[cfg(test)]
 mod tests {
-    use super::fit_window;
+    use super::{contains_point, fit_window};
+    use tauri::LogicalSize;
 
     #[test]
     fn restores_negative_monitor_positions_and_clamps_edges() {
         assert_eq!(
-            fit_window([-1000, 80], [390, 480], [-1440, 0], [1440, 864]),
+            fit_window([-1000, 80], [390, 480], [-1440, 0], [1440, 864], false),
             Some([-1000, 80])
         );
         assert_eq!(
-            fit_window([1000, 680], [390, 480], [0, 0], [1200, 800]),
+            fit_window([1000, 680], [390, 480], [0, 0], [1200, 800], false),
             Some([810, 320])
         );
         assert_eq!(
-            fit_window([-3000, 100], [390, 480], [0, 0], [1200, 800]),
+            fit_window([-3000, 100], [390, 480], [0, 0], [1200, 800], false),
             None
+        );
+    }
+
+    #[test]
+    fn restores_in_destination_scale_and_preserves_the_anchor_monitor() {
+        let saved = [5080, 1010];
+        let size = LogicalSize::new(406.0, 489.0).to_physical::<u32>(2.0);
+        assert_eq!(
+            fit_window(
+                saved,
+                [size.width, size.height],
+                [2560, 0],
+                [3072, 1824],
+                true
+            ),
+            Some([4820, 846])
+        );
+        let boundary = [2480, 170];
+        assert!(contains_point(boundary, [0, 0], [2560, 1440]));
+        assert!(!contains_point(boundary, [2560, 0], [3072, 1920]));
+        assert_eq!(
+            fit_window(boundary, [406, 489], [0, 0], [2560, 1392], true),
+            Some([2154, 170])
+        );
+        assert_eq!(
+            fit_window([40, 1410], [406, 489], [0, 0], [2560, 1392], true),
+            Some([40, 903])
         );
     }
 }
