@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use crypto_coin_tool::store::Store;
 use serde::Serialize;
-use tauri::Emitter;
+use std::sync::Mutex;
+use tauri::{Emitter, Manager};
 
 mod desktop;
 
@@ -57,6 +59,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
+            let settings = app.path().app_config_dir()?.join("settings.json");
+            app.manage(Mutex::new(Store::open(settings)?));
             #[cfg(target_os = "macos")]
             desktop::install_menu_bar(app)?;
             #[cfg(not(target_os = "macos"))]
