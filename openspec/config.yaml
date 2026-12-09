@@ -6,7 +6,7 @@ schema: spec-driven
 # Keep general project documentation and discoverable codebase facts out.
 # Example:
 #   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
+#     Designs and tasks must focus on Windows desktop
 #     Write all artifacts in Spanish
 
 # Per-artifact rules (optional)
