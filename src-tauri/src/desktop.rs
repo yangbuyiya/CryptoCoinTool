@@ -3,6 +3,18 @@ use tauri_plugin_notification::NotificationExt;
 
 pub const APP_TITLE: &str = "Crypto Coin Tool";
 
+pub fn restore_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let result = window
+            .show()
+            .and_then(|_| window.unminimize())
+            .and_then(|_| window.set_focus());
+        if let Err(error) = result {
+            eprintln!("无法恢复行情窗口：{error}");
+        }
+    }
+}
+
 pub fn update_summary(app: &AppHandle, summary: &str) -> tauri::Result<()> {
     #[cfg(windows)]
     if let Some(window) = app.get_webview_window("main") {
@@ -35,13 +47,7 @@ pub fn install_menu_bar(app: &tauri::App) -> tauri::Result<()> {
         .title(APP_TITLE)
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "restore" => {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
-            }
+            "restore" => restore_window(app),
             "quit" => {
                 if let Some(window) = app.get_webview_window("main") {
                     crate::widget_window::save_current_position(&window);

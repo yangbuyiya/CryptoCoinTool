@@ -10,6 +10,7 @@ use crypto_coin_tool::{
 use rust_decimal::Decimal;
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
+use tokio::sync::Notify;
 
 mod desktop;
 mod widget_window;
@@ -100,6 +101,7 @@ async fn search_pairs(
 async fn edit_watchlist(
     market: tauri::State<'_, Arc<Market>>,
     store: tauri::State<'_, Mutex<Store>>,
+    quote_refresh: tauri::State<'_, Arc<Notify>>,
     edit: WatchlistEdit,
 ) -> Result<Vec<Pair>, String> {
     let catalog = match &edit {
@@ -109,6 +111,7 @@ async fn edit_watchlist(
     let mut store = store.lock().unwrap();
     store.edit(|config| watchlist::apply(config, catalog, edit))?;
     market.set_pairs(&store.config().watchlist);
+    quote_refresh.notify_one();
     Ok(store.config().watchlist.clone())
 }
 
@@ -140,6 +143,19 @@ fn demo_quote(
         .map_err(|_| "模拟涨跌幅无效")?;
     let (quote, recovered) = market.demo_update(&symbol, price, change, stale)?;
     handle_quote(&app, &market, &quote, recovered)
+}
+
+#[tauri::command]
+fn demo_window_state(
+    market: tauri::State<'_, Arc<Market>>,
+    window: tauri::WebviewWindow,
+) -> Result<(bool, String), String> {
+    if !market.is_demo() {
+        return Err("窗口状态探针只在测试模式中可用".into());
+    }
+    let minimized = window.is_minimized().map_err(|error| error.to_string())?;
+    let title = window.title().map_err(|error| error.to_string())?;
+    Ok((minimized, title))
 }
 
 fn handle_quote(
@@ -208,7 +224,7 @@ fn read_rows(store: &Mutex<Store>, market: &Market) -> Vec<Row> {
     )
 }
 
-fn publish_quotes(app: tauri::AppHandle) {
+fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
     tauri::async_runtime::spawn(async move {
         let mut previous_title = String::new();
         let mut previous_visible_rows = None;
@@ -234,13 +250,19 @@ fn publish_quotes(app: tauri::AppHandle) {
             } else {
                 previous_visible_rows = None;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(850)).await;
+            tokio::select! {
+                _ = quote_refresh.notified() => {},
+                _ = tokio::time::sleep(std::time::Duration::from_millis(850)) => {},
+            }
         }
     });
 }
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            desktop::restore_window(app)
+        }))
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let settings = app.path().app_config_dir()?.join("settings.json");
@@ -270,7 +292,9 @@ fn main() {
             desktop::install_menu_bar(app)?;
             #[cfg(not(target_os = "macos"))]
             desktop::update_summary(app.handle(), desktop::APP_TITLE)?;
-            publish_quotes(app.handle().clone());
+            let quote_refresh = Arc::new(Notify::new());
+            app.manage(quote_refresh.clone());
+            publish_quotes(app.handle().clone(), quote_refresh);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -279,6 +303,7 @@ fn main() {
             edit_watchlist,
             quote_snapshot,
             demo_quote,
+            demo_window_state,
             list_rules,
             edit_rule,
             preview_rule,
