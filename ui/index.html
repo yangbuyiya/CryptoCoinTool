@@ -6,6 +6,7 @@
   <title>Crypto Coin Tool</title>
   <link rel="stylesheet" href="app.css">
   <script src="watchlist.js" defer></script>
+  <script src="alerts.js" defer></script>
 </head>
 <body>
   <main>
@@ -17,5 +18,27 @@
     <p id="watchlist-empty" class="muted">添加第一个自选交易对。</p>
     <p id="watchlist-error" class="error" role="alert"></p>
   </main>
+  <dialog id="rule-dialog" aria-labelledby="rule-heading">
+    <header><h2 id="rule-heading">价格提醒</h2><button id="close-rules" type="button">完成</button></header>
+    <ul id="rules" aria-label="价格规则"></ul>
+    <p id="rule-empty" class="muted">暂无提醒。</p>
+    <form id="rule-form">
+      <label>方向
+        <select id="rule-kind">
+          <option value="buy">跌到买入价 · ≤</option>
+          <option value="takeProfit">涨到预计止盈价 · ≥</option>
+        </select>
+      </label>
+      <label>目标价（USDT）
+        <input id="rule-target" inputmode="decimal" placeholder="例如 65000" required>
+      </label>
+      <p id="rule-preview" class="muted" aria-live="polite"></p>
+      <div class="form-actions">
+        <button id="cancel-rule" type="button" hidden>取消编辑</button>
+        <button id="submit-rule" class="primary" type="submit">添加提醒</button>
+      </div>
+    </form>
+    <p id="rule-error" class="error" role="alert"></p>
+  </dialog>
 </body>
 </html>

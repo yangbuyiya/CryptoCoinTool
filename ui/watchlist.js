@@ -56,7 +56,8 @@
       const down = button('↓', () => move(false), `下移 ${name(pair)}`);
       up.disabled = index === 0;
       down.disabled = index === pairs.length - 1;
-      actions.append(up, down, button('移除', () => edit({ type: 'remove', symbol: pair.symbol }), `移除 ${name(pair)}`));
+      const alerts = button('提醒', () => window.dispatchEvent(new CustomEvent('edit-alerts', { detail: pair })), `${name(pair)} 价格提醒`);
+      actions.append(up, down, alerts, button('移除', () => edit({ type: 'remove', symbol: pair.symbol }), `移除 ${name(pair)}`));
       const numbers = document.createElement('div');
       numbers.className = 'numbers';
       const price = document.createElement('strong');

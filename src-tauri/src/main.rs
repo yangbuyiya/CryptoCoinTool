@@ -1,9 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use crypto_coin_tool::{
+    alerts,
     market::{self, Market},
     quotes::{self, Row},
-    store::{Pair, Store},
+    store::{Pair, Rule, RuleKind, Store},
     watchlist::{self, WatchlistEdit},
 };
 use rust_decimal::Decimal;
@@ -11,6 +12,41 @@ use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
 
 mod desktop;
+
+#[tauri::command]
+fn list_rules(store: tauri::State<'_, Mutex<Store>>, symbol: String) -> Vec<Rule> {
+    store
+        .lock()
+        .unwrap()
+        .config()
+        .rules
+        .iter()
+        .filter(|rule| rule.pair.symbol == symbol)
+        .cloned()
+        .collect()
+}
+
+#[tauri::command]
+fn edit_rule(store: tauri::State<'_, Mutex<Store>>, edit: alerts::Edit) -> Result<(), String> {
+    store
+        .lock()
+        .unwrap()
+        .edit(|config| alerts::apply(config, edit))
+}
+
+#[tauri::command]
+fn preview_rule(
+    market: tauri::State<'_, Arc<Market>>,
+    symbol: String,
+    kind: RuleKind,
+    target: String,
+) -> Result<bool, String> {
+    let target = alerts::parse_target(&target)?;
+    Ok(market
+        .quotes()
+        .get(&symbol)
+        .is_some_and(|quote| alerts::matches(kind, target, quote, market::now_ms())))
+}
 
 #[tauri::command]
 fn list_watchlist(store: tauri::State<'_, Mutex<Store>>) -> Vec<Pair> {
@@ -139,7 +175,10 @@ fn main() {
             search_pairs,
             edit_watchlist,
             quote_snapshot,
-            demo_quote
+            demo_quote,
+            list_rules,
+            edit_rule,
+            preview_rule
         ])
         .run(tauri::generate_context!())
         .expect("无法启动桌面应用");
