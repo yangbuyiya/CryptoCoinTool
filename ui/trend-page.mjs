@@ -1,18 +1,37 @@
 import { renderTrend } from './trend-view.mjs';
+import { createTrendController } from './trend-controller.mjs';
 
 const panel = document.querySelector('#trend-content');
-let generation = 0;
-export function hide() { generation++; }
-export async function open(pair) {
-  const id = ++generation;
-  renderTrend(panel, {state:'loading'});
-  try {
-    const data = await window.__TAURI__.core.invoke('hourly_history', {symbol:pair.symbol});
-    if (id !== generation) return;
+let minimized = false, selected, initialized = false;
+const controller = createTrendController({
+  visible: () => Boolean(selected && !document.hidden && !minimized &&
+    !panel.hidden && panel.closest('dialog').hasAttribute('data-active')),
+  fetchHistory: (symbol, afterCloseMs) => window.__TAURI__.core.invoke('hourly_history', {symbol, afterCloseMs}),
+  calculate: async (symbol, bars, closedAtMs, active) => {
     const {analyzeHourly} = await import('./generated/trend-engine.mjs');
-    if (id !== generation) return;
-    renderTrend(panel, {state:'ready', result:analyzeHourly(data.symbol, data.candles, data.closedAtMs)});
-  } catch (error) {
-    if (id === generation) renderTrend(panel, {state:'failed', message:String(error)}, () => open(pair));
-  }
+    if (active()) return analyzeHourly(symbol, bars, closedAtMs);
+  },
+  render: state => renderTrend(panel, state, controller.retry),
+});
+function sync() {
+  if (initialized && selected && !document.hidden && !minimized) controller.show(selected.symbol);
+  else controller.hide();
+}
+const native = window.__TAURI__;
+let revision = 0;
+const initializedWindow = native.event.listen('trend-minimized', ({payload}) => {
+  revision++; minimized = payload; sync();
+}).then(async () => {
+  const id = revision;
+  const state = await native.window.getCurrentWindow().isMinimized();
+  if (id === revision) minimized = state;
+  initialized = true;
+});
+document.addEventListener('visibilitychange', sync);
+window.addEventListener('online', () => controller.retry());
+export function hide() { selected = undefined; controller.hide(); }
+export async function open(pair) {
+  selected = pair;
+  try { await initializedWindow; sync(); }
+  catch (error) { if (selected === pair) renderTrend(panel, {state:'failed',message:String(error)}, () => open(pair)); }
 }

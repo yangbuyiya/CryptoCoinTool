@@ -1,7 +1,7 @@
 use crypto_coin_tool::store::{Store, WindowSettings};
 use serde::Deserialize;
 use std::{sync::Mutex, time::Duration};
-use tauri::{App, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
+use tauri::{App, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
 
 const MIN_OPACITY: u8 = 45;
 
@@ -245,6 +245,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             positions.send_replace(());
         }
         WindowEvent::Resized(_) => {
+            if let Ok(minimized) = moved_window.is_minimized() {
+                let _ = moved_window.emit("trend-minimized", minimized);
+            }
             positions.send_replace(());
         }
         WindowEvent::CloseRequested { .. } => save_current_position(&moved_window),
