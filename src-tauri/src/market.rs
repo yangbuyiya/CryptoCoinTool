@@ -82,6 +82,23 @@ impl Market {
         })
     }
 
+    pub async fn hourly_history(
+        &self,
+        symbol: &str,
+        after_close_ms: Option<u64>,
+    ) -> Result<crate::candles::HourlyHistory, String> {
+        if !self
+            .subscriptions
+            .borrow()
+            .symbols
+            .iter()
+            .any(|s| s == symbol)
+        {
+            return Err("请先将交易对加入自选".into());
+        }
+        crate::candles::fetch(&self.http, REST, symbol, after_close_ms).await
+    }
+
     pub fn is_demo(&self) -> bool {
         self.demo
     }

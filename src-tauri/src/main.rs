@@ -111,6 +111,15 @@ async fn edit_watchlist(
 }
 
 #[tauri::command]
+async fn hourly_history(
+    market: tauri::State<'_, Arc<Market>>,
+    symbol: String,
+    after_close_ms: Option<u64>,
+) -> Result<crypto_coin_tool::candles::HourlyHistory, String> {
+    market.hourly_history(&symbol, after_close_ms).await
+}
+
+#[tauri::command]
 fn retry_quotes(market: tauri::State<'_, Arc<Market>>) {
     market.retry();
 }
@@ -328,6 +337,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             list_watchlist,
+            hourly_history,
             search_pairs,
             edit_watchlist,
             quote_snapshot,
