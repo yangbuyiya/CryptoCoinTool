@@ -1,6 +1,6 @@
 use crate::{
     market::Quote,
-    store::{Config, Rule, RuleKind, RuleStatus, Store, Trigger},
+    store::{Comparison, Config, Level, Origin, Rule, RuleKind, RuleStatus, Side, Store, Trigger},
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -13,11 +13,41 @@ pub fn parse_target(text: &str) -> Result<Decimal, String> {
     Ok(target)
 }
 
-pub fn matches(kind: RuleKind, target: Decimal, quote: &Quote, now: u64) -> bool {
+pub fn direction(
+    kind: RuleKind,
+    comparison: Option<Comparison>,
+    origin: Option<Origin>,
+) -> Result<Comparison, String> {
+    let Some(origin) = origin else {
+        let value = comparison.unwrap_or_else(|| kind.default_comparison());
+        if kind == RuleKind::Buy && value != Comparison::AtOrBelow {
+            return Err("买入提醒应使用 ≤".into());
+        }
+        return Ok(value);
+    };
+    let expected_kind = match origin.level {
+        Level::Stop => RuleKind::StopLoss,
+        Level::Tp1 | Level::Tp2 => RuleKind::TakeProfit,
+    };
+    let expected = match (origin.side, origin.level) {
+        (Side::Long, Level::Stop) | (Side::Short, Level::Tp1 | Level::Tp2) => Comparison::AtOrBelow,
+        _ => Comparison::AtOrAbove,
+    };
+    if kind != expected_kind
+        || comparison.is_some_and(|value| value != expected)
+        || origin.closed_at_ms == 0
+        || origin.closed_at_ms % 3_600_000 != 0
+    {
+        return Err("方案档位、收盘时间或比较方向不匹配".into());
+    }
+    Ok(expected)
+}
+
+pub fn matches(comparison: Comparison, target: Decimal, quote: &Quote, now: u64) -> bool {
     quote.fresh_at(now)
-        && match kind {
-            RuleKind::Buy | RuleKind::StopLoss => quote.price <= target,
-            RuleKind::TakeProfit => quote.price >= target,
+        && match comparison {
+            Comparison::AtOrBelow => quote.price <= target,
+            Comparison::AtOrAbove => quote.price >= target,
         }
 }
 
@@ -27,11 +57,15 @@ pub enum Edit {
     Add {
         symbol: String,
         kind: RuleKind,
+        comparison: Option<Comparison>,
+        origin: Option<Origin>,
         target: String,
     },
     Update {
         id: u64,
         kind: RuleKind,
+        comparison: Option<Comparison>,
+        origin: Option<Origin>,
         target: String,
     },
     SetEnabled {
@@ -91,7 +125,9 @@ impl Submissions {
         let trigger_quote = id
             .and_then(|id| candidate.rules.iter().find(|r| r.id == id))
             .filter(|r| r.status == RuleStatus::Enabled)
-            .and_then(|r| quote(&r.pair.symbol).filter(|q| matches(r.kind, r.target, q, now)));
+            .and_then(|r| {
+                quote(&r.pair.symbol).filter(|q| matches(r.comparison, r.target, q, now))
+            });
         if let Some(q) = &trigger_quote {
             if confirmation.is_none() {
                 let token = match &self.pending {
@@ -133,6 +169,8 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
         Edit::Add {
             symbol,
             kind,
+            comparison,
+            origin,
             target,
         } => {
             let pair = config
@@ -142,24 +180,44 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
                 .ok_or("请先将交易对加入自选")?
                 .clone();
             let target = parse_target(&target)?;
+            let comparison = direction(kind, comparison, origin)?;
             let id = config.next_rule_id;
             config.next_rule_id = id.checked_add(1).ok_or("提醒数量已达上限")?;
             config.rules.push(Rule {
                 id,
                 pair,
                 kind,
-                comparison: kind.default_comparison(),
-                origin: None,
+                comparison,
+                origin,
                 target,
                 status: RuleStatus::Enabled,
             });
             return Ok(Some(id));
         }
-        Edit::Update { id, kind, target } => {
+        Edit::Update {
+            id,
+            kind,
+            comparison,
+            origin,
+            target,
+        } => {
             let rule = find_rule(config, id)?;
+            let same_kind = rule.kind == kind;
+            let origin = origin.or(if same_kind { rule.origin } else { None });
+            let comparison = direction(
+                kind,
+                comparison.or(if same_kind {
+                    Some(rule.comparison)
+                } else {
+                    None
+                }),
+                origin,
+            )?;
+            let target = parse_target(&target)?;
             rule.kind = kind;
-            rule.comparison = kind.default_comparison();
-            rule.target = parse_target(&target)?;
+            rule.comparison = comparison;
+            rule.origin = origin;
+            rule.target = target;
             return Ok(Some(id));
         }
         Edit::SetEnabled { id, enabled } => {
@@ -211,7 +269,7 @@ pub fn record_matches(
         if rule.pair != *pair
             || rule.status != RuleStatus::Enabled
             || only_rule.is_some_and(|id| id != rule.id)
-            || !matches(rule.kind, rule.target, quote, now)
+            || !matches(rule.comparison, rule.target, quote, now)
         {
             continue;
         }
@@ -259,37 +317,37 @@ mod tests {
             time_ms: 1000,
         };
         assert!(matches(
-            RuleKind::Buy,
+            Comparison::AtOrBelow,
             parse_target("65000").unwrap(),
             &quote,
             1000
         ));
         assert!(matches(
-            RuleKind::Buy,
+            Comparison::AtOrBelow,
             parse_target("64900").unwrap(),
             &quote,
             1000
         ));
         assert!(matches(
-            RuleKind::TakeProfit,
+            Comparison::AtOrAbove,
             parse_target("64900").unwrap(),
             &quote,
             1000
         ));
         assert!(!matches(
-            RuleKind::TakeProfit,
+            Comparison::AtOrAbove,
             parse_target("64900.00000001").unwrap(),
             &quote,
             1000
         ));
         assert!(!matches(
-            RuleKind::Buy,
+            Comparison::AtOrBelow,
             parse_target("65000").unwrap(),
             &quote,
             1001 + MAX_QUOTE_AGE_MS
         ));
         assert!(matches(
-            RuleKind::Buy,
+            Comparison::AtOrBelow,
             parse_target("65000").unwrap(),
             &quote,
             1000
@@ -312,6 +370,8 @@ mod tests {
         let add = Edit::Add {
             symbol: "ETHUSDT".into(),
             kind: RuleKind::Buy,
+            comparison: None,
+            origin: None,
             target: "3100".into(),
         };
         let quote = |price, time_ms| {
@@ -330,7 +390,7 @@ mod tests {
             _ => panic!("expected confirmation"),
         };
         assert!(!matches(
-            RuleKind::Buy,
+            Comparison::AtOrBelow,
             Decimal::from(3100),
             &quote(320000, 1000).unwrap(),
             1000
@@ -354,6 +414,8 @@ mod tests {
         let edited = Edit::Add {
             symbol: "ETHUSDT".into(),
             kind: RuleKind::Buy,
+            comparison: None,
+            origin: None,
             target: "3200".into(),
         };
         assert!(submit(
@@ -414,6 +476,8 @@ mod tests {
         let update = Edit::Update {
             id: 1,
             kind: RuleKind::Buy,
+            comparison: None,
+            origin: None,
             target: "3200".into(),
         };
         let _ = token(
@@ -444,6 +508,8 @@ mod tests {
                 Edit::Add {
                     symbol: "BTCUSDT".into(),
                     kind,
+                    comparison: None,
+                    origin: None,
                     target: price.into(),
                 },
             )
@@ -454,6 +520,8 @@ mod tests {
             Edit::Update {
                 id: 2,
                 kind: RuleKind::TakeProfit,
+                comparison: None,
+                origin: None,
                 target: "75000".into(),
             },
         )
@@ -487,6 +555,8 @@ mod tests {
                         Edit::Add {
                             symbol: "BTCUSDT".into(),
                             kind: RuleKind::Buy,
+                            comparison: None,
+                            origin: None,
                             target: target.into(),
                         },
                     )?;
@@ -515,5 +585,161 @@ mod tests {
             .unwrap()
             .is_empty());
         assert_eq!(restored.config().history.len(), 2);
+    }
+
+    #[test]
+    fn plan_levels_compare_inclusively_and_two_short_targets_fire_once() {
+        use crate::store::Interval;
+        let make = |side, level| Origin {
+            side,
+            level,
+            interval: Interval::Hour,
+            closed_at_ms: 3_600_000,
+        };
+        let price = |p| Quote {
+            symbol: "BTCUSDT".into(),
+            price: Decimal::from(p),
+            change: None,
+            time_ms: 1000,
+        };
+        for (side, level, kind, expected, miss) in [
+            (
+                Side::Long,
+                Level::Stop,
+                RuleKind::StopLoss,
+                Comparison::AtOrBelow,
+                101,
+            ),
+            (
+                Side::Long,
+                Level::Tp1,
+                RuleKind::TakeProfit,
+                Comparison::AtOrAbove,
+                99,
+            ),
+            (
+                Side::Short,
+                Level::Stop,
+                RuleKind::StopLoss,
+                Comparison::AtOrAbove,
+                99,
+            ),
+            (
+                Side::Short,
+                Level::Tp2,
+                RuleKind::TakeProfit,
+                Comparison::AtOrBelow,
+                101,
+            ),
+        ] {
+            let cmp = direction(kind, None, Some(make(side, level))).unwrap();
+            assert_eq!(cmp, expected);
+            assert!(matches(cmp, 100.into(), &price(100), 1000));
+            assert!(!matches(cmp, 100.into(), &price(miss), 1000));
+        }
+        let mut config = Config::default();
+        config.watchlist.push(demo_catalog()[0].clone());
+        for (kind, level, target) in [
+            (RuleKind::TakeProfit, Level::Tp1, "98"),
+            (RuleKind::TakeProfit, Level::Tp2, "95"),
+            (RuleKind::StopLoss, Level::Stop, "104"),
+        ] {
+            apply(
+                &mut config,
+                Edit::Add {
+                    symbol: "BTCUSDT".into(),
+                    kind,
+                    target: target.into(),
+                    comparison: None,
+                    origin: Some(make(Side::Short, level)),
+                },
+            )
+            .unwrap();
+        }
+        assert!(record_matches(
+            &mut config,
+            &price(95),
+            1001 + MAX_QUOTE_AGE_MS,
+            false,
+            None
+        )
+        .is_empty());
+        let records = record_matches(&mut config, &price(95), 1000, true, None);
+        assert_eq!(records.len(), 2);
+        assert!(records
+            .iter()
+            .all(|r| r.price == 95.into() && r.recovered && r.comparison == Comparison::AtOrBelow));
+        assert_eq!(records[1].origin.unwrap().level, Level::Tp2);
+        assert!(record_matches(&mut config, &price(95), 1000, false, None).is_empty());
+        assert_eq!(config.rules[2].status, RuleStatus::Enabled);
+    }
+
+    #[test]
+    fn confirmation_binds_plan_side_level_and_comparison() {
+        use crate::store::Interval;
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("settings.json")).unwrap();
+        store
+            .edit(|c| {
+                c.watchlist.push(demo_catalog()[0].clone());
+                Ok(())
+            })
+            .unwrap();
+        let mut submissions = Submissions::default();
+        let quote = |_: &str| {
+            Some(Quote {
+                symbol: "BTCUSDT".into(),
+                price: 98.into(),
+                change: None,
+                time_ms: 1000,
+            })
+        };
+        let draft = |side, level| Edit::Add {
+            symbol: "BTCUSDT".into(),
+            kind: RuleKind::TakeProfit,
+            target: "98".into(),
+            comparison: None,
+            origin: Some(Origin {
+                side,
+                level,
+                interval: Interval::Hour,
+                closed_at_ms: 3_600_000,
+            }),
+        };
+        let input = draft(Side::Short, Level::Tp1);
+        let (Submission::Confirm { token, .. }, _) = submissions
+            .submit(&mut store, input.clone(), None, quote, 1000)
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert!(submissions
+            .submit(
+                &mut store,
+                draft(Side::Long, Level::Tp1),
+                Some(token),
+                quote,
+                1000
+            )
+            .is_err());
+        assert!(submissions
+            .submit(
+                &mut store,
+                draft(Side::Short, Level::Tp2),
+                Some(token),
+                quote,
+                1000
+            )
+            .is_err());
+        for expected in [1, 0] {
+            assert_eq!(
+                submissions
+                    .submit(&mut store, input.clone(), Some(token), quote, 1000)
+                    .unwrap()
+                    .1
+                    .len(),
+                expected
+            );
+        }
     }
 }

@@ -193,6 +193,8 @@ mod tests {
                     alerts::Edit::Add {
                         symbol: "BTCUSDT".into(),
                         kind: RuleKind::Buy,
+                        comparison: None,
+                        origin: None,
                         target: "65000".into(),
                     },
                 )

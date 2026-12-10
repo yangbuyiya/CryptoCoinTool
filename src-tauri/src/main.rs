@@ -4,7 +4,7 @@ use crypto_coin_tool::{
     alerts,
     market::{self, Market, Quote},
     quotes::{self, Row},
-    store::{Pair, Rule, RuleKind, Store, Trigger},
+    store::{Comparison, Origin, Pair, Rule, RuleKind, Store, Trigger},
     watchlist::{self, WatchlistEdit},
 };
 use rust_decimal::Decimal;
@@ -71,12 +71,15 @@ fn preview_rule(
     symbol: String,
     kind: RuleKind,
     target: String,
+    comparison: Option<Comparison>,
+    origin: Option<Origin>,
 ) -> Result<bool, String> {
     let target = alerts::parse_target(&target)?;
+    let comparison = alerts::direction(kind, comparison, origin)?;
     Ok(market
         .quote(&symbol)
         .as_ref()
-        .is_some_and(|quote| alerts::matches(kind, target, quote, market::now_ms())))
+        .is_some_and(|quote| alerts::matches(comparison, target, quote, market::now_ms())))
 }
 
 #[tauri::command]
