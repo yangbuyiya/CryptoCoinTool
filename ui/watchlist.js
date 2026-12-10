@@ -133,6 +133,7 @@
     (row?.firstElementChild ?? document.querySelector('#add-first')).focus();
   }
 
+  const tierNames = { buy: '买入价', takeProfit: '止盈价', stopLoss: '止损价' };
   async function requestRemoval(pair) {
     pendingRemoval = pair;
     removeMessage.textContent = '正在读取提醒配置…';
@@ -147,8 +148,12 @@
       document.querySelector('#remove-heading').textContent = '触发记录 · ' + records.length + ' 条';
       window.tickRecords(document.querySelector('#remove-records'), records.slice(0,3));
       removeMessage.textContent = `移出 ${pair.base} 将暂停 ${rules.length} 条提醒`;
-      const buys = rules.filter(rule => rule.kind === 'buy').length;
-      document.querySelector('#remove-details').textContent = `${buys} 条买入价 + ${rules.length - buys} 条止盈价规则与触发记录都会保留。重新添加 ${pair.base} 后由你手动启用。`;
+      const counts = { buy: 0, takeProfit: 0, stopLoss: 0 };
+      for (const rule of rules) counts[rule.kind] += 1;
+      const parts = Object.entries(counts).filter(([, n]) => n > 0).map(([kind, n]) => `${n} 条${tierNames[kind]}`);
+      document.querySelector('#remove-details').textContent = parts.length
+        ? `移出将暂停 ${parts.join(' + ')}，共 ${rules.length} 档。规则与触发记录都会保留，重新添加 ${pair.base} 后由你手动启用。`
+        : `${pair.base} 没有关联提醒档位，移出不会影响提醒记录。`;
       confirmRemove.disabled = false;
     } catch (failure) {
       if (pendingRemoval === pair) removeError.textContent = String(failure);

@@ -739,6 +739,78 @@ mod tests {
     }
 
     #[test]
+    fn history_keeps_triggered_levels_when_rules_change() {
+        use crate::store::Interval;
+        let mut config = Config::default();
+        config.watchlist.push(demo_catalog()[0].clone());
+        let origin = |level| Origin {
+            side: Side::Short,
+            level,
+            interval: Interval::Hour,
+            closed_at_ms: 3_600_000,
+        };
+        for (kind, level, target) in [
+            (RuleKind::TakeProfit, Level::Tp1, "98"),
+            (RuleKind::StopLoss, Level::Stop, "104"),
+        ] {
+            apply(
+                &mut config,
+                Edit::Add {
+                    symbol: "BTCUSDT".into(),
+                    kind,
+                    comparison: None,
+                    origin: Some(origin(level)),
+                    target: target.into(),
+                },
+            )
+            .unwrap();
+        }
+        // 同一做空方案的两档使用相反的比较符：止盈 ≤，止损 ≥。
+        assert_eq!(config.rules[0].comparison, Comparison::AtOrBelow);
+        assert_eq!(config.rules[1].comparison, Comparison::AtOrAbove);
+        let quote = |price: i64| Quote {
+            symbol: "BTCUSDT".into(),
+            price: Decimal::from(price),
+            change: None,
+            time_ms: 1000,
+        };
+        // 下跌到 95 只触发 ≤ 98 的止盈，上涨到 105 才触发 ≥ 104 的止损。
+        let down = record_matches(&mut config, &quote(95), 1000, false, None);
+        assert_eq!(down.len(), 1);
+        assert_eq!(down[0].kind, RuleKind::TakeProfit);
+        let up = record_matches(&mut config, &quote(105), 1001, false, None);
+        assert_eq!(up.len(), 1);
+        assert_eq!(up[0].kind, RuleKind::StopLoss);
+        // 编辑原规则并删除另一条后，历史仍显示触发当时的档位、比较符与目标价。
+        apply(
+            &mut config,
+            Edit::Update {
+                id: 1,
+                kind: RuleKind::Buy,
+                comparison: None,
+                origin: None,
+                target: "50".into(),
+            },
+        )
+        .unwrap();
+        apply(&mut config, Edit::Delete { id: 2 }).unwrap();
+        assert_eq!(config.history.len(), 2);
+        let (tp, stop) = (&config.history[0], &config.history[1]);
+        assert_eq!(
+            (tp.kind, tp.comparison, tp.target),
+            (RuleKind::TakeProfit, Comparison::AtOrBelow, Decimal::from(98))
+        );
+        assert_eq!(tp.origin.unwrap().level, Level::Tp1);
+        assert_eq!(
+            (stop.kind, stop.comparison, stop.target),
+            (RuleKind::StopLoss, Comparison::AtOrAbove, Decimal::from(104))
+        );
+        assert_eq!(stop.origin.unwrap().level, Level::Stop);
+        assert_eq!(config.rules.len(), 1);
+        assert_eq!(config.rules[0].kind, RuleKind::Buy);
+    }
+
+    #[test]
     fn confirmation_binds_plan_side_level_and_comparison() {
         use crate::store::Interval;
         let dir = tempfile::tempdir().unwrap();

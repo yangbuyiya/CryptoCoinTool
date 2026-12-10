@@ -91,8 +91,25 @@ fn xml_text(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+pub fn record_heading(
+    kind: crypto_coin_tool::store::RuleKind,
+    comparison: crypto_coin_tool::store::Comparison,
+) -> String {
+    use crypto_coin_tool::store::{Comparison, RuleKind};
+    let name = match kind {
+        RuleKind::Buy => "买入价",
+        RuleKind::TakeProfit => "止盈价",
+        RuleKind::StopLoss => "止损价",
+    };
+    let sign = match comparison {
+        Comparison::AtOrBelow => "≤",
+        Comparison::AtOrAbove => "≥",
+    };
+    format!("{name} {sign}")
+}
+
 pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Result<(), String> {
-    use crypto_coin_tool::{quotes::format_price, store::RuleKind};
+    use crypto_coin_tool::quotes::format_price;
     use windows::{
         core::HSTRING,
         Data::Xml::Dom::XmlDocument,
@@ -109,11 +126,7 @@ pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Res
     }
     let id = &app.config().identifier;
     let uri = format!("{id}://record/{}/{}", record.rule_id, record.time_ms);
-    let direction = match record.kind {
-        RuleKind::Buy => "买入价 ≤",
-        RuleKind::TakeProfit => "止盈价 ≥",
-        RuleKind::StopLoss => "止损价 ≤",
-    };
+    let direction = record_heading(record.kind, record.comparison);
     let title = xml_text(&format!(
         "{} {direction} {} 已触发",
         record.pair.base,
@@ -150,5 +163,33 @@ pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Res
         Ok(true) => Ok(()),
         Ok(false) => Err("Windows 当前已关闭应用通知".into()),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::record_heading;
+    use crypto_coin_tool::store::{Comparison, RuleKind};
+
+    #[test]
+    fn headings_show_the_recorded_comparison_for_each_kind() {
+        assert_eq!(record_heading(RuleKind::Buy, Comparison::AtOrBelow), "买入价 ≤");
+        assert_eq!(
+            record_heading(RuleKind::TakeProfit, Comparison::AtOrAbove),
+            "止盈价 ≥"
+        );
+        // 做空方案的止盈按 ≤ 触发，止损按 ≥ 触发。
+        assert_eq!(
+            record_heading(RuleKind::TakeProfit, Comparison::AtOrBelow),
+            "止盈价 ≤"
+        );
+        assert_eq!(
+            record_heading(RuleKind::StopLoss, Comparison::AtOrAbove),
+            "止损价 ≥"
+        );
+        assert_eq!(
+            record_heading(RuleKind::StopLoss, Comparison::AtOrBelow),
+            "止损价 ≤"
+        );
     }
 }
