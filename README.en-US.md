@@ -84,7 +84,12 @@ npm run dev
 npm run build
 ```
 
-The installer is written to `src-tauri/target/release/bundle/nsis/`. Use the installed app to test Windows notifications.
+`npm run build` writes the installer to `src-tauri/target/release/bundle/nsis/` by default.
+
+Double-click [build-exe.cmd](build-exe.cmd) in the project root or run `npm run build:exe` to install the locked dependencies and build for Windows x64. The build log shows the full paths to both executables. These paths are relative to the default output directory `src-tauri/target/x86_64-pc-windows-msvc/release/`.
+
+- `crypto-coin-tool.exe` runs directly.
+- `bundle/nsis/Crypto Coin Tool_<version>_x64-setup.exe` is the installer for distribution. Use the installed app to open a trigger record from a Windows notification.
 
 ```powershell
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol

@@ -84,7 +84,12 @@ npm run dev
 npm run build
 ```
 
-安装包输出到 `src-tauri/target/release/bundle/nsis/`。验证系统通知时请使用安装后的应用。
+`npm run build` 默认将安装包写入 `src-tauri/target/release/bundle/nsis/`。
+
+双击项目根目录的 [build-exe.cmd](build-exe.cmd)，或运行 `npm run build:exe`，即可按锁文件安装依赖并生成 Windows x64 Release。构建日志会显示两个 EXE 的完整路径。以下路径相对于默认输出目录 `src-tauri/target/x86_64-pc-windows-msvc/release/`。
+
+- `crypto-coin-tool.exe` 可直接运行。
+- `bundle/nsis/Crypto Coin Tool_<版本>_x64-setup.exe` 用于安装和分发。要从 Windows 通知点击返回触发记录，请使用安装版。
 
 ```powershell
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
