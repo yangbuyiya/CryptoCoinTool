@@ -74,7 +74,12 @@
         </div>
         <p id="update-status" role="status"></p>
         <p id="update-notes" hidden></p>
+        <div id="update-transfer" hidden>
+          <progress id="update-progress" aria-label="更新下载进度"></progress>
+          <span id="update-received"></span>
+        </div>
         <div class="settings-actions">
+          <button type="button" id="download-update" hidden>下载更新</button>
           <button type="button" id="update-releases">打开发布页</button>
         </div>
         <p id="update-error" class="error" role="alert"></p>

@@ -1,9 +1,13 @@
 use serde::Serialize;
-use std::{sync::Mutex, time::Duration};
-use tauri::{AppHandle, Manager, Runtime, State, Url};
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, Url};
 use tauri_plugin_updater::{Config, Error, Update, UpdaterExt};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 const RELEASES_PAGE: windows::core::PCWSTR =
     windows::core::w!("https://github.com/yangbuyiya/Crypto-Coin-Tool/releases");
 
@@ -18,11 +22,13 @@ enum Stage {
     Idle,
     Checking,
     Current,
-    Available(Box<Update>),
+    Available(Box<Update>, Option<&'static str>),
+    Downloading(Release, Progress),
+    Ready(Box<Update>, Vec<u8>),
     CheckFailed,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     current_version: String,
@@ -31,18 +37,52 @@ pub struct Status {
     phase: Phase,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(tag = "phase", rename_all = "camelCase")]
 enum Phase {
     Idle,
     Checking,
     Current,
     Available {
-        version: String,
-        notes: Option<String>,
-        date: Option<String>,
+        #[serde(flatten)]
+        release: Release,
+        error: Option<&'static str>,
+    },
+    Downloading {
+        #[serde(flatten)]
+        release: Release,
+        #[serde(flatten)]
+        progress: Progress,
+    },
+    Ready {
+        #[serde(flatten)]
+        release: Release,
+        received: usize,
     },
     CheckFailed,
+}
+
+#[derive(Clone, Serialize)]
+struct Release {
+    version: String,
+    notes: Option<String>,
+    date: Option<String>,
+}
+
+impl From<&Update> for Release {
+    fn from(update: &Update) -> Self {
+        Self {
+            version: update.version.clone(),
+            notes: update.body.clone(),
+            date: update.date.map(|date| date.date().to_string()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Serialize)]
+struct Progress {
+    received: usize,
+    total: Option<u64>,
 }
 
 impl Updates {
@@ -73,10 +113,17 @@ impl Updates {
             Stage::Checking => Phase::Checking,
             Stage::Current => Phase::Current,
             Stage::CheckFailed => Phase::CheckFailed,
-            Stage::Available(update) => Phase::Available {
-                version: update.version.clone(),
-                notes: update.body.clone(),
-                date: update.date.map(|date| date.date().to_string()),
+            Stage::Available(update, error) => Phase::Available {
+                release: Release::from(update.as_ref()),
+                error: *error,
+            },
+            Stage::Downloading(release, progress) => Phase::Downloading {
+                release: release.clone(),
+                progress: *progress,
+            },
+            Stage::Ready(update, bytes) => Phase::Ready {
+                release: Release::from(update.as_ref()),
+                received: bytes.len(),
             },
         }
     }
@@ -153,7 +200,11 @@ pub async fn check_updates(app: AppHandle, silent: bool) -> Status {
     let updates = app.state::<Updates>();
     let started = {
         let mut stage = updates.stage.lock().unwrap();
-        let started = updates.enabled() && !matches!(*stage, Stage::Checking);
+        let started = updates.enabled()
+            && !matches!(
+                *stage,
+                Stage::Checking | Stage::Downloading(..) | Stage::Ready(..)
+            );
         if started {
             *stage = Stage::Checking;
         }
@@ -162,7 +213,7 @@ pub async fn check_updates(app: AppHandle, silent: bool) -> Status {
     if started {
         let result = check_source(&app, &updates.config, &updates.config.endpoints[0]).await;
         *updates.stage.lock().unwrap() = match result {
-            Ok(Some(update)) => Stage::Available(Box::new(update)),
+            Ok(Some(update)) => Stage::Available(Box::new(update), None),
             Ok(None) => Stage::Current,
             Err(error) => {
                 eprintln!("无法检查版本更新：{error}");
@@ -175,6 +226,65 @@ pub async fn check_updates(app: AppHandle, silent: bool) -> Status {
         };
     }
     update_status(app.clone(), updates)
+}
+
+async fn download(app: &AppHandle, update: &mut Update) -> tauri_plugin_updater::Result<Vec<u8>> {
+    update.timeout = Some(DOWNLOAD_TIMEOUT);
+    let updates = app.state::<Updates>();
+    let mut last_event = None;
+    update
+        .download(
+            |received, total| {
+                if let Stage::Downloading(_, progress) = &mut *updates.stage.lock().unwrap() {
+                    progress.received += received;
+                    progress.total = total;
+                }
+                let now = Instant::now();
+                if last_event.is_none_or(|last| now - last >= Duration::from_millis(100)) {
+                    last_event = Some(now);
+                    let _ = app.emit("update-progress", update_status(app.clone(), app.state()));
+                }
+            },
+            || {},
+        )
+        .await
+}
+
+fn download_message(error: &Error) -> &'static str {
+    match error {
+        Error::Minisign(_)
+        | Error::Base64(_)
+        | Error::SignatureUtf8(_)
+        | Error::MissingSignedVersion
+        | Error::SignedVersionMismatch { .. } => "安装包签名验证失败。请重试或打开发布页。",
+        _ => "下载更新失败。请重试或打开发布页。",
+    }
+}
+
+#[tauri::command]
+pub async fn download_update(app: AppHandle) -> Result<Status, String> {
+    let updates = app.state::<Updates>();
+    let mut candidate = {
+        let mut stage = updates.stage.lock().unwrap();
+        let Stage::Available(candidate, _) = &*stage else {
+            return Err("当前没有可下载的更新".into());
+        };
+        let downloading =
+            Stage::Downloading(Release::from(candidate.as_ref()), Progress::default());
+        let Stage::Available(candidate, _) = std::mem::replace(&mut *stage, downloading) else {
+            unreachable!();
+        };
+        candidate
+    };
+    let result = download(&app, &mut candidate).await;
+    *updates.stage.lock().unwrap() = match result {
+        Ok(bytes) => Stage::Ready(candidate, bytes),
+        Err(error) => {
+            eprintln!("无法下载版本更新：{error}");
+            Stage::Available(candidate, Some(download_message(&error)))
+        }
+    };
+    Ok(update_status(app.clone(), updates))
 }
 
 #[cfg(test)]
