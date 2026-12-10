@@ -1,53 +1,92 @@
-# 刻度 TICK
+<p align="center">
+  <img src="src-tauri/icons/icon.png" width="96" height="96" alt="刻度 TICK Logo">
+</p>
 
-Windows 轻量级加密货币桌面小窗。自选列表使用 Binance 的 USDT 现货行情，支持多档买入价和预计止盈价提醒。Rust 负责行情和提醒，Tauri 负责显示和系统通知。
+<h1 align="center">刻度 TICK</h1>
 
-## 使用
+<p align="center"><strong>Windows 桌面加密货币行情小窗</strong><br>随时扫一眼自选，价格到位时收到提醒。</p>
 
-- 点击顶栏自选数量或按 `/` 搜索 Binance USDT 现货交易对。拖动管理列表左侧手柄排序，首位用于任务栏报价。聚焦手柄后也可用方向键调整。
-- 默认小窗为 312 × 180，紧凑小窗为 280 × 140。两种尺寸均可查看三行报价，滚动可查看其余自选。
-- 点击行情行或顶栏铃铛可进入到价提醒。窗口设置可查看触发记录。每档每次启用后触发一次。
-- 拖动顶栏移动，拖动边缘缩放。图钉切换置顶，设置可调节背景不透明度。窗口位置、尺寸和偏好自动保存。点击行情顶栏「×」收起，后台继续更新报价并判定提醒。设置中可退出应用。
-- 移出自选会暂停该交易对的全部提醒，配置和记录会保留。重新加入后可手动启用规则。
-- 在窗口设置的「版本更新」中检查、下载新版。下载时继续看盘，确认安装后应用会短暂停止并自动重开。已安装 0.1.0 的用户从 [GitHub Releases](https://github.com/yangbuyiya/Crypto-Coin-Tool/releases) 手动覆盖安装一次，后续可在设置中升级。
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en-US.md">English</a>
+</p>
 
-## 本地构建
+<p align="center">
+  <a href="https://github.com/yangbuyiya/Crypto-Coin-Tool/releases/latest"><strong>下载 Windows x64 安装包</strong></a> ·
+  <a href="#功能特性">功能</a> · <a href="#界面预览">预览</a> ·
+  <a href="#性能实测">性能</a> · <a href="#快速开始">快速开始</a>
+</p>
+
+## 功能特性
+
+- **桌面看盘**。实时查看 Binance USDT 现货的最新价和 24 小时涨跌幅。支持置顶、拖动、缩放和独立调节背景不透明度。默认和紧凑预设分别为 312 × 180 和 280 × 140 逻辑像素。
+- **自选与任务栏**。搜索并添加交易对，拖动排序。第一项会显示在 Windows 任务栏，隐藏标签时可悬停查看报价。最小化后全部自选继续更新，点击任务栏或托盘可恢复同一个小窗。
+- **多档到价提醒**。同一交易对可设置多个买入价和止盈价。每档在每次启用后仅触发一次，Windows 通知可打开触发记录。行情过期时保留最后报价，暂停对应交易对的提醒判定。
+- **应用内更新**。在窗口设置查看版本和发布说明，下载并验证签名后确认安装。
+
+## 界面预览
+
+<table>
+  <tr>
+    <th width="50%">紧凑看盘</th>
+    <th width="50%">任务栏悬停报价</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/compact-preview.png" width="420" alt="紧凑行情小窗显示 BTC、SHIB、ETH 的最新价和 24 小时涨跌幅"></td>
+    <td align="center"><img src="docs/screenshots/taskbar-preview.png" width="420" alt="任务栏悬停预览显示 BTC 的最新价、涨跌幅和更新时间"></td>
+  </tr>
+  <tr>
+    <th>管理自选</th>
+    <th>多档到价提醒</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/watchlist-preview.png" width="420" alt="交易对搜索和自选排序面板"></td>
+    <td align="center"><img src="docs/screenshots/price-alerts-preview.png" width="420" alt="ETH 的买入价和止盈价提醒档位及其状态"></td>
+  </tr>
+</table>
+
+以上界面预览使用示例行情。[默认小窗实机截图](docs/screenshots/tick-default.png) · [紧凑小窗实机截图](docs/screenshots/tick-compact.png)
+
+## 性能实测
+
+刻度 TICK 使用 Rust 和 Tauri 2，界面由 Windows WebView2 渲染。
+
+| 指标 | Windows 11 x64 样本 |
+| --- | --- |
+| `v0.1.1` NSIS 安装包 | 2.90 MiB |
+| 首个 WebView 文档就绪 | 646–684 ms |
+| BTC、ETH、SOL 首份实时报价到齐 | 782–1,076 ms |
+| 预热后最小化的平均 CPU | 单个逻辑核的 0.54%–1.08% |
+| 同期应用和 WebView2 进程组私有工作集 | 118.9–124.5 MiB |
+
+启动和报价耗时各取三次测量。CPU 和工作集取同一台机器预热后最小化的三个约 14.5 秒区间。实际耗时和占用会随设备、网络和 WebView2 状态变化。[验收记录与测量细节](docs/verification.md)
+
+## 快速开始
+
+1. 下载并运行 Windows x64 的 `*-setup.exe`。[下载最新版本](https://github.com/yangbuyiya/Crypto-Coin-Tool/releases/latest)
+2. 点击顶部自选入口或按 `/` 添加币种。拖动排序手柄可更换任务栏显示的币种，按方向键也能排序。
+3. 点击行情行或铃铛设置提醒。点右上角「×」收起小窗，后台继续看盘和提醒。要结束后台监测，在设置或托盘菜单选择退出。
+
+已安装 `0.1.0` 的用户先手动覆盖安装一次，后续可在「窗口设置 → 版本更新」下载更高版本。
+
+## 本地开发
 
 在 Windows 安装 Rust、Node.js 和 Tauri 构建依赖。[Tauri 构建环境](https://v2.tauri.app/start/prerequisites/)
 
-```sh
+```powershell
 npm ci
 npm run dev
 npm run build
 ```
 
-NSIS 安装程序输出到 `src-tauri/target/release/bundle/nsis/`。系统通知应使用安装后的应用验证。
+安装包输出到 `src-tauri/target/release/bundle/nsis/`。验证系统通知时请使用安装后的应用。
 
-## 发布 Windows 更新
-
-在干净的 `main` 分支运行 `npm run release`。脚本默认将版本从 `0.1.1` 升到 `0.1.2`，同步 npm、Cargo、Tauri 的版本与锁文件，根据上一个标签后的提交生成 `release-notes/v0.1.2.md`，再一次推送发版提交和标签。GitHub Actions 会读取该说明，签名打包并发布到 Releases。
-
-运行 `npm run release -- --dry-run` 可预览新版本和发布说明。需要增加次版本或主版本时，分别运行 `npm run release -- minor` 或 `npm run release -- major`。如果提交和标签已经生成但推送失败，修复网络后再次运行 `npm run release` 会续推该版本。
-
-开发阶段需要重发已有版本时，运行 `npm run release -- --republish v0.1.1`。脚本将当前代码的版本文件和发布说明同步到指定版本，重建本地与远端的同名标签。标签推送会触发 Action，为同一条 GitHub Release 更新安装包、签名、清单和说明。重发较早版本时，最新更新入口继续提供较高版本。可追加 `--dry-run` 预览。推送失败后，重复同一条命令可续推。
-
-应用内更新只提示更高版本。已经安装同一版本的用户可从 Releases 下载重发的安装包并覆盖安装。
-
-在 GitHub 的 **Actions → Windows Build and Release** 手动运行，留空 `release_tag` 可下载 `tick-windows-x64-test` 中的 NSIS 测试包。若标签构建在公开前失败，可从默认分支手动传入现有 `release_tag`，用标签对应的应用源码继续发布。
-
-在项目仓库配置 GitHub Actions 变量 `TICK_UPDATER_PUBLIC_KEY`，值为 Tauri signer 生成的公钥。将配对私钥存入 Secret `TAURI_SIGNING_PRIVATE_KEY`。密钥有密码时同时配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。保管现有私钥，使已经安装的版本可以验证后续更新。
-
-工作流生成 Windows x64 NSIS 安装包、签名和 `latest.json`，核对草稿资产后发布。维护者也可在本地注入签名环境变量并运行 `node scripts/build-windows-release.mjs v0.1.2 release-notes/v0.1.2.md` 产出发布附件。
-
-有自己的 HTTPS 镜像时，可配置 `TICK_UPDATER_MIRROR_ORIGIN`（只填源站地址）。构建会为该镜像生成同一份签名的安装包和单独的清单，GitHub Actions 将它们保存为 `tick-windows-mirror` 附件。将附件按目录发布到镜像，先上传 `Crypto-Coin-Tool/releases/<标签>/` 的安装包和签名，确认可下载后再更新 `Crypto-Coin-Tool/releases/latest/latest.json`。客户端优先查镜像，GitHub Releases 提供备用下载。
-
-## 测试
-
-```sh
+```powershell
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
 cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_catalog_snapshot_and_subscription -- --ignored
 ```
 
-第一条命令运行离线回归。第二条命令访问公共行情，验证现货目录、实时订阅和断流后的快照回退。
+第一条运行离线回归，第二条使用 Binance 公共行情检查现货目录、实时订阅及断流后的快照回退。
 
-[查看桌面验收记录](docs/verification.md)
+## 发布 Windows 更新
+
+用 `npm run release` 发布下一个版本，或用 `npm run release -- --republish v0.1.1` 重发指定标签。预览、失败恢复和签名配置见 [Windows 发版指南](docs/windows-release.md)。
