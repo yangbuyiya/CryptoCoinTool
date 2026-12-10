@@ -4,6 +4,8 @@
   "version": "0.1.1",
   "identifier": "com.cryptocointool.desktop",
   "build": {
+    "beforeDevCommand": "npm run build:trend",
+    "beforeBuildCommand": "npm run build:trend",
     "frontendDist": "../ui"
   },
   "app": {

@@ -1,0 +1,558 @@
+[
+  {
+    "case": "long",
+    "args": [
+      0.06,
+      800,
+      0
+    ],
+    "expected": {
+      "direction": "long",
+      "status": "ready",
+      "reasonCodes": [
+        "bias-long"
+      ],
+      "long": {
+        "side": "long",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:long:breakout:confirmed-stroke:783:191.596446949",
+        "kind": "breakout",
+        "zoneLow": 191.5964469488746,
+        "zoneHigh": 192.04558912094967,
+        "triggerPrice": 191.5964469488746,
+        "invalidationPrice": 190.60833417030943,
+        "targets": [
+          {
+            "price": 194.20147154691003,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          },
+          {
+            "price": 195.9980402352103,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          }
+        ],
+        "anchor": {
+          "price": 191.41679008004456,
+          "time": 1767466800,
+          "index": 760,
+          "confirmedAt": 783,
+          "source": "confirmed-stroke",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-stroke",
+          "atr-buffer",
+          "estimated-target"
+        ],
+        "triggerRule": "close-above"
+      },
+      "short": {
+        "side": "short",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:short:breakdown:confirmed-stroke:737:186.979319209",
+        "kind": "breakdown",
+        "zoneLow": 186.53017703681346,
+        "zoneHigh": 186.97931920888854,
+        "triggerPrice": 186.97931920888854,
+        "invalidationPrice": 187.9674319874537,
+        "targets": [
+          {
+            "price": 184.66619494184843,
+            "time": 1767146400,
+            "index": 671,
+            "confirmedAt": 694,
+            "source": "confirmed-stroke",
+            "estimated": false
+          },
+          {
+            "price": 181.69640744272579,
+            "time": 1767546000,
+            "index": 782,
+            "confirmedAt": 783,
+            "source": "confirmed-fractal",
+            "estimated": false
+          }
+        ],
+        "anchor": {
+          "price": 187.15897607771856,
+          "time": 1767315600,
+          "index": 718,
+          "confirmedAt": 737,
+          "source": "confirmed-stroke",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-stroke",
+          "atr-buffer",
+          "structural-target"
+        ],
+        "triggerRule": "close-below"
+      },
+      "support": {
+        "price": 187.15897607771856,
+        "time": 1767315600,
+        "index": 718,
+        "confirmedAt": 737,
+        "source": "confirmed-stroke",
+        "estimated": false
+      },
+      "resistance": {
+        "price": 191.41679008004456,
+        "time": 1767466800,
+        "index": 760,
+        "confirmedAt": 783,
+        "source": "confirmed-stroke",
+        "estimated": false
+      },
+      "timeframeAssessment": {
+        "status": "aligned",
+        "currentDirection": "long",
+        "higherDirection": "long",
+        "higherInterval": "4h",
+        "asOf": 1767610800,
+        "higherAsOf": 1767600000,
+        "reason": "ready"
+      },
+      "higherCloseMs": 1767600000000
+    }
+  },
+  {
+    "case": "short",
+    "args": [
+      0.06,
+      800,
+      10
+    ],
+    "expected": {
+      "direction": "short",
+      "status": "ready",
+      "reasonCodes": [
+        "bias-short"
+      ],
+      "long": {
+        "side": "long",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:long:breakout:confirmed-fractal:796:190.946043642",
+        "kind": "breakout",
+        "zoneLow": 190.94604364153034,
+        "zoneHigh": 191.3350456132493,
+        "triggerPrice": 190.94604364153034,
+        "invalidationPrice": 190.0902393037487,
+        "targets": [
+          {
+            "price": 193.20225507750018,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          },
+          {
+            "price": 194.75826296437592,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          }
+        ],
+        "anchor": {
+          "price": 190.79044285284277,
+          "time": 1767592800,
+          "index": 795,
+          "confirmedAt": 796,
+          "source": "confirmed-fractal",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-fractal",
+          "atr-buffer",
+          "estimated-target"
+        ],
+        "triggerRule": "close-above"
+      },
+      "short": {
+        "side": "short",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:short:rebound:confirmed-fractal:796:190.790442853",
+        "kind": "rebound",
+        "zoneLow": 190.6037219064177,
+        "zoneHigh": 190.97716379926786,
+        "triggerPrice": 190.79044285284277,
+        "invalidationPrice": 191.64624719062442,
+        "targets": [
+          {
+            "price": 186.5589760777186,
+            "time": 1767279600,
+            "index": 708,
+            "confirmedAt": 727,
+            "source": "confirmed-stroke",
+            "estimated": false
+          },
+          {
+            "price": 184.06619494184844,
+            "time": 1767110400,
+            "index": 661,
+            "confirmedAt": 684,
+            "source": "confirmed-stroke",
+            "estimated": false
+          }
+        ],
+        "anchor": {
+          "price": 190.79044285284277,
+          "time": 1767592800,
+          "index": 795,
+          "confirmedAt": 796,
+          "source": "confirmed-fractal",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-fractal",
+          "atr-buffer",
+          "structural-target"
+        ],
+        "triggerRule": "touch-then-close-below"
+      },
+      "support": {
+        "price": 186.5589760777186,
+        "time": 1767279600,
+        "index": 708,
+        "confirmedAt": 727,
+        "source": "confirmed-stroke",
+        "estimated": false
+      },
+      "resistance": {
+        "price": 190.79044285284277,
+        "time": 1767592800,
+        "index": 795,
+        "confirmedAt": 796,
+        "source": "confirmed-fractal",
+        "estimated": false
+      },
+      "timeframeAssessment": {
+        "status": "countertrend",
+        "currentDirection": "short",
+        "higherDirection": "long",
+        "higherInterval": "4h",
+        "asOf": 1767610800,
+        "higherAsOf": 1767600000,
+        "reason": "ready"
+      },
+      "higherCloseMs": 1767600000000
+    }
+  },
+  {
+    "case": "neutral",
+    "args": [
+      0.06,
+      800,
+      8
+    ],
+    "expected": {
+      "direction": "neutral",
+      "status": "ready",
+      "reasonCodes": [
+        "balanced"
+      ],
+      "long": {
+        "side": "long",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:long:breakout:confirmed-fractal:798:191.069829472",
+        "kind": "breakout",
+        "zoneLow": 191.06982947159239,
+        "zoneHigh": 191.4682960184664,
+        "triggerPrice": 191.06982947159239,
+        "invalidationPrice": 190.19320306846956,
+        "targets": [
+          {
+            "price": 193.38093544346162,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          },
+          {
+            "price": 194.97480163095767,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          }
+        ],
+        "anchor": {
+          "price": 190.91044285284278,
+          "time": 1767600000,
+          "index": 797,
+          "confirmedAt": 798,
+          "source": "confirmed-fractal",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-fractal",
+          "atr-buffer",
+          "estimated-target"
+        ],
+        "triggerRule": "close-above"
+      },
+      "short": {
+        "side": "short",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:short:breakdown:confirmed-stroke:729:186.519589459",
+        "kind": "breakdown",
+        "zoneLow": 186.12112291209496,
+        "zoneHigh": 186.51958945896897,
+        "triggerPrice": 186.51958945896897,
+        "invalidationPrice": 187.3962158620918,
+        "targets": [
+          {
+            "price": 184.18619494184844,
+            "time": 1767117600,
+            "index": 663,
+            "confirmedAt": 686,
+            "source": "confirmed-stroke",
+            "estimated": false
+          },
+          {
+            "price": 181.21640744272577,
+            "time": 1767517200,
+            "index": 774,
+            "confirmedAt": 798,
+            "source": "confirmed-stroke",
+            "estimated": false
+          }
+        ],
+        "anchor": {
+          "price": 186.67897607771857,
+          "time": 1767286800,
+          "index": 710,
+          "confirmedAt": 729,
+          "source": "confirmed-stroke",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-stroke",
+          "atr-buffer",
+          "structural-target"
+        ],
+        "triggerRule": "close-below"
+      },
+      "support": {
+        "price": 186.67897607771857,
+        "time": 1767286800,
+        "index": 710,
+        "confirmedAt": 729,
+        "source": "confirmed-stroke",
+        "estimated": false
+      },
+      "resistance": {
+        "price": 190.91044285284278,
+        "time": 1767600000,
+        "index": 797,
+        "confirmedAt": 798,
+        "source": "confirmed-fractal",
+        "estimated": false
+      },
+      "timeframeAssessment": {
+        "status": "mixed",
+        "currentDirection": "neutral",
+        "higherDirection": "long",
+        "higherInterval": "4h",
+        "asOf": 1767610800,
+        "higherAsOf": 1767600000,
+        "reason": "ready"
+      },
+      "higherCloseMs": 1767600000000
+    }
+  },
+  {
+    "case": "insufficient",
+    "args": [
+      0,
+      8,
+      0
+    ],
+    "expected": {
+      "direction": "neutral",
+      "status": "insufficient",
+      "reasonCodes": [
+        "history-insufficient"
+      ],
+      "long": {
+        "side": "long",
+        "status": "insufficient",
+        "id": null,
+        "kind": "breakout",
+        "zoneLow": null,
+        "zoneHigh": null,
+        "triggerPrice": null,
+        "invalidationPrice": null,
+        "targets": null,
+        "anchor": null,
+        "basis": [],
+        "triggerRule": "close-above"
+      },
+      "short": {
+        "side": "short",
+        "status": "insufficient",
+        "id": null,
+        "kind": "breakdown",
+        "zoneLow": null,
+        "zoneHigh": null,
+        "triggerPrice": null,
+        "invalidationPrice": null,
+        "targets": null,
+        "anchor": null,
+        "basis": [],
+        "triggerRule": "close-below"
+      },
+      "support": null,
+      "resistance": null,
+      "timeframeAssessment": {
+        "status": "unavailable",
+        "currentDirection": "neutral",
+        "higherDirection": null,
+        "higherInterval": "4h",
+        "asOf": 1767610800,
+        "higherAsOf": null,
+        "reason": "current-unavailable"
+      },
+      "higherCloseMs": null
+    }
+  },
+  {
+    "case": "short higher history",
+    "args": [
+      0.06,
+      85,
+      0
+    ],
+    "expected": {
+      "direction": "long",
+      "status": "ready",
+      "reasonCodes": [
+        "bias-long"
+      ],
+      "long": {
+        "side": "long",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:long:breakout:confirmed-stroke:77:146.693356481",
+        "kind": "breakout",
+        "zoneLow": 146.6933564813623,
+        "zoneHigh": 147.08962995364544,
+        "triggerPrice": 146.6933564813623,
+        "invalidationPrice": 145.8215548423394,
+        "targets": [
+          {
+            "price": 148.9917426206045,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          },
+          {
+            "price": 150.57683650973703,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          }
+        ],
+        "anchor": {
+          "price": 146.53484709244904,
+          "time": 1767510000,
+          "index": 57,
+          "confirmedAt": 77,
+          "source": "confirmed-stroke",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-stroke",
+          "atr-buffer",
+          "estimated-target"
+        ],
+        "triggerRule": "close-above"
+      },
+      "short": {
+        "side": "short",
+        "status": "ready",
+        "id": "crypto:ETHUSDT:1h:short:breakdown:confirmed-fractal:77:139.454521655",
+        "kind": "breakdown",
+        "zoneLow": 139.05824818282224,
+        "zoneHigh": 139.4545216551054,
+        "triggerPrice": 139.4545216551054,
+        "invalidationPrice": 140.3263232941283,
+        "targets": [
+          {
+            "price": 136.83705245877408,
+            "time": 1767427200,
+            "index": 34,
+            "confirmedAt": 58,
+            "source": "confirmed-stroke",
+            "estimated": false
+          },
+          {
+            "price": 135.25195856964154,
+            "source": "atr-reference",
+            "estimated": true,
+            "time": null,
+            "index": null,
+            "confirmedAt": null
+          }
+        ],
+        "anchor": {
+          "price": 139.61303104401864,
+          "time": 1767578400,
+          "index": 76,
+          "confirmedAt": 77,
+          "source": "confirmed-fractal",
+          "estimated": false
+        },
+        "basis": [
+          "confirmed-fractal",
+          "atr-buffer",
+          "estimated-target",
+          "structural-target"
+        ],
+        "triggerRule": "close-below"
+      },
+      "support": {
+        "price": 139.61303104401864,
+        "time": 1767578400,
+        "index": 76,
+        "confirmedAt": 77,
+        "source": "confirmed-fractal",
+        "estimated": false
+      },
+      "resistance": {
+        "price": 146.53484709244904,
+        "time": 1767510000,
+        "index": 57,
+        "confirmedAt": 77,
+        "source": "confirmed-stroke",
+        "estimated": false
+      },
+      "timeframeAssessment": {
+        "status": "unavailable",
+        "currentDirection": "long",
+        "higherDirection": null,
+        "higherInterval": "4h",
+        "asOf": 1767610800,
+        "higherAsOf": null,
+        "reason": "higher-unavailable"
+      },
+      "higherCloseMs": null
+    }
+  }
+]
