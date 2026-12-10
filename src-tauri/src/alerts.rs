@@ -675,6 +675,70 @@ mod tests {
     }
 
     #[test]
+    fn saved_plan_stop_keeps_original_target_after_recalc() {
+        use crate::store::Interval;
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path().join("settings.json")).unwrap();
+        store
+            .edit(|c| {
+                c.watchlist.push(demo_catalog()[0].clone());
+                Ok(())
+            })
+            .unwrap();
+        let mut submissions = Submissions::default();
+        let stop = |target: &str, closed_at_ms| Edit::Add {
+            symbol: "BTCUSDT".into(),
+            kind: RuleKind::StopLoss,
+            comparison: None,
+            origin: Some(Origin {
+                side: Side::Long,
+                level: Level::Stop,
+                interval: Interval::Hour,
+                closed_at_ms,
+            }),
+            target: target.into(),
+        };
+        let quote = |price: i64| {
+            Some(Quote {
+                symbol: "BTCUSDT".into(),
+                price: Decimal::from(price),
+                change: None,
+                time_ms: 1000,
+            })
+        };
+        // 方案建议做多止损 3,000；保存时报价 3,050 未达标，直接进入监测。
+        submissions
+            .submit(&mut store, stop("3000", 3_600_000), None, |_| quote(3050), 1000)
+            .unwrap();
+        assert_eq!(store.config().rules.len(), 1);
+        // 报价 2,980 触发一次，判定依据是保存时的 3,000 而非重算后的建议价。
+        let records = store
+            .edit(|c| Ok(record_matches(c, &quote(2980).unwrap(), 1001, false, None)))
+            .unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].target, Decimal::from(3000));
+        assert_eq!(records[0].comparison, Comparison::AtOrBelow);
+        // 趋势重算给出 2,980：打开或刷新趋势页不写规则，再次点「设提醒」并保存才新增一档。
+        submissions
+            .submit(&mut store, stop("2980", 7_200_000), None, |_| quote(3000), 1002)
+            .unwrap();
+        assert_eq!(store.config().rules.len(), 2);
+        assert_eq!(store.config().rules[0].target, Decimal::from(3000));
+        assert_eq!(store.config().rules[0].status, RuleStatus::Triggered);
+        assert_eq!(store.config().rules[1].target, Decimal::from(2980));
+        assert_eq!(store.config().rules[1].status, RuleStatus::Enabled);
+        // 新档按 2,980 判定并触发；原档保持已触发，不再重复通知。
+        let again = store
+            .edit(|c| Ok(record_matches(c, &quote(2975).unwrap(), 1003, false, None)))
+            .unwrap();
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].target, Decimal::from(2980));
+        assert_eq!(again[0].origin.unwrap().closed_at_ms, 7_200_000);
+        assert_eq!(store.config().history.len(), 2);
+        assert_eq!(store.config().history[0].target, Decimal::from(3000));
+    }
+
+    #[test]
     fn confirmation_binds_plan_side_level_and_comparison() {
         use crate::store::Interval;
         let dir = tempfile::tempdir().unwrap();

@@ -11,7 +11,8 @@ const controller = createTrendController({
     const {analyzeHourly} = await import('./generated/trend-engine.mjs');
     if (active()) return analyzeHourly(symbol, bars, closedAtMs);
   },
-  render: state => renderTrend(panel, state, controller.retry),
+  render: state => renderTrend(panel, state, controller.retry, draft =>
+    window.dispatchEvent(new CustomEvent('trend-set-alert', {detail: draft}))),
 });
 function sync() {
   if (initialized && selected && !document.hidden && !minimized) controller.show(selected.symbol);

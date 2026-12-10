@@ -96,3 +96,5 @@ The second command uses Binance's public market data to check pair discovery, li
 ## Spot trend
 
 Click a watchlist row or the bell, then select the trend tab. It displays closed Binance hourly bars, the four-hour context from the same feed, and UTC close times. A neutral reading shows support and resistance. Returning to quotes restores the original window size.
+
+Each plan shows Set alert next to the stop and both take-profit levels. For example, a long plan with a 3,000 stop opens the editor prefilled with a long stop, a ≤ trigger and 3,000; change the price or cancel. Once saved, the tier monitors the price you confirmed: a later recalculation suggesting 2,980 leaves the saved tier at 3,000, and reopening the trend page never creates an extra rule. Long stops and short take-profits trigger at price ≤ target; long take-profits and short stops trigger at price ≥ target.

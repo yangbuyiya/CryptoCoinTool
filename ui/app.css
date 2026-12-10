@@ -269,5 +269,7 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .trend-level:last-child { border-bottom:0; }
 .trend-level span,.trend-context { font-size:11px; }
 .trend-level strong { margin-left:auto; text-align:right; font:600 12px var(--mono); overflow-wrap:anywhere; }
+.trend-level .text-button { flex-shrink:0; }
+#editor-direction { display:block; color:var(--muted); margin-top:2px; }
 #trend-content summary { padding:8px 0; cursor:pointer; color:var(--link); }
 .trend-status { color:var(--amber); margin-bottom:5px; }

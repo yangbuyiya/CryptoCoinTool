@@ -9,9 +9,22 @@ const reasons = {
 const source = { 'confirmed-center': '已确认中枢', 'confirmed-stroke': '已确认笔', 'confirmed-fractal': '已确认分型', 'atr-reference': '波动估算' };
 const triggers = { 'close-above':'收盘站上', 'close-below':'收盘跌破',
   'touch-then-close-above':'触及后收盘站上', 'touch-then-close-below':'触及后收盘跌破' };
+const names = { long: '做多', short: '做空' };
+const kinds = { stop: 'stopLoss', tp1: 'takeProfit', tp2: 'takeProfit' };
+const titles = { stop: '止损', tp1: '第一止盈', tp2: '第二止盈' };
 const decimal = new Intl.NumberFormat('en-US', {useGrouping:false, maximumSignificantDigits:10});
 export const priceText = price => decimal.format(price);
 const utc = ms => new Date(ms).toISOString().slice(0,16).replace('T',' ') + ' UTC';
+
+// One saved alert keeps the shown decimal text even after the plan recalculates.
+export function alertDraft(symbol, side, level, price, closedAtMs) {
+  return { symbol, side, level, closedAtMs,
+    kind: kinds[level],
+    comparison: (side === 'long') === (level === 'stop') ? 'atOrBelow' : 'atOrAbove',
+    target: priceText(price),
+    origin: {side, interval: '1h', closedAtMs, level},
+    title: names[side] + titles[level] };
+}
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -27,15 +40,29 @@ function line(label, text) {
 function level(label, value) {
   return line(label + ' · ' + source[value.source], priceText(value.price));
 }
-function plan(side) {
+function alertButton(make, side, key, price) {
+  const button = element('button', '设提醒', 'text-button');
+  button.type = 'button';
+  button.onclick = () => make(side, key, price);
+  return button;
+}
+function plan(sidePlan, make) {
   const box = element('div', null, 'trend-plan');
-  box.append(line('入场区间', priceText(side.zoneLow) + ' – ' + priceText(side.zoneHigh)),
-    line(triggers[side.triggerRule], priceText(side.triggerPrice)),
-    line('止损', priceText(side.invalidationPrice)),
-    ...side.targets.map((t,i) => level(i === 0 ? '第一止盈' : '第二止盈', t)));
+  const side = sidePlan.side;
+  box.append(line('入场区间', priceText(sidePlan.zoneLow) + ' – ' + priceText(sidePlan.zoneHigh)),
+    line(triggers[sidePlan.triggerRule], priceText(sidePlan.triggerPrice)));
+  const stop = line('止损', priceText(sidePlan.invalidationPrice));
+  if (make) stop.append(alertButton(make, side, 'stop', sidePlan.invalidationPrice));
+  box.append(stop);
+  sidePlan.targets.forEach((t, i) => {
+    const key = i === 0 ? 'tp1' : 'tp2';
+    const row = level(i === 0 ? '第一止盈' : '第二止盈', t);
+    if (make) row.append(alertButton(make, side, key, t.price));
+    box.append(row);
+  });
   return box;
 }
-export function renderTrend(container, {result, state, message}, retry) {
+export function renderTrend(container, {result, state, message}, retry, askAlert) {
   container.replaceChildren();
   if (state !== 'ready') {
     const note = element('div', null, 'trend-status');
@@ -67,11 +94,11 @@ export function renderTrend(container, {result, state, message}, retry) {
     container.append(box); return;
   }
   const other = f.direction === 'long' ? 'short' : 'long';
-  const names = {long:'做多',short:'做空'};
-  container.append(element('h3', names[f.direction] + '主方案'), plan(f[f.direction]));
+  const make = askAlert && ((s, key, price) => askAlert(alertDraft(result.symbol, s, key, price, closedAtMs)));
+  container.append(element('h3', names[f.direction] + '主方案'), plan(f[f.direction], make));
   if (f[other]?.status === 'ready') {
     const details = element('details');
-    details.append(element('summary', names[other] + '备选方案'), plan(f[other]));
+    details.append(element('summary', names[other] + '备选方案'), plan(f[other], make));
     container.append(details);
   }
 }

@@ -4,12 +4,14 @@
   const dialog = $('#rule-dialog'), editor = $('#editor-dialog'), form = $('#rule-form');
   const target = $('#rule-target'), warning = $('#rule-preview'), error = $('#rule-error');
   const list = $('#rules'), select = $('#rule-pair');
-  const labels = { buy: '买入价', takeProfit: '止盈价' };
-  const signs = { buy: '≤', takeProfit: '≥' };
+  const labels = { buy: '买入价', takeProfit: '止盈价', stopLoss: '止损价' };
+  const signOf = { atOrBelow: '≤', atOrAbove: '≥' };
+  const defaultComparison = { buy: 'atOrBelow', takeProfit: 'atOrAbove', stopLoss: 'atOrBelow' };
   const statuses = { enabled: '监测中', paused: '已暂停', triggered: '已触发' };
   const format = value => String(value).replace(/^(\d+)(.*)$/, (_, whole, fraction) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + fraction);
   const when = ms => new Date(ms).toLocaleString('sv-SE', { hour12: false }).slice(5,16);
   let pair, quote, editing, kind, confirmation, enabling, busy = false, revision = 0;
+  let drafting;
 
   let tab = 'rules', trendPage;
   const wantsTrend = () => tab === 'trend' && dialog.open && dialog.hasAttribute('data-active');
@@ -60,7 +62,7 @@
       for (const rule of group) {
         const row = document.createElement('article'); row.className = 'tier'; row.dataset.status = rule.status; row.dataset.id = rule.id;
         const title = document.createElement('span'); title.textContent = labels[rule.kind];
-        const value = document.createElement('strong'); value.textContent = signs[rule.kind] + ' ' + format(rule.target) + ' USDT';
+        const value = document.createElement('strong'); value.textContent = signOf[rule.comparison] + ' ' + format(rule.target) + ' USDT';
         const tag = document.createElement('span'); tag.className = 'tier-status'; tag.textContent = statuses[rule.status];
         const actions = document.createElement('div'); actions.className = 'tier-actions';
         actions.append(button('编辑', () => openEditor(rule)));
@@ -75,14 +77,22 @@
       }
     }
   }
+  function comparison() {
+    return drafting?.comparison
+      ?? (editing && kind === editing.kind ? editing.comparison : defaultComparison[kind]);
+  }
   function selectKind(value) {
     kind = value;
     for (const b of form.querySelectorAll('[data-kind]')) {
-      b.setAttribute('aria-pressed', String(b.dataset.kind === kind)); b.disabled = enabling;
+      b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+      b.disabled = enabling || Boolean(drafting);
     }
-    $('#editor-heading').textContent = (enabling ? '启用' : editing ? '编辑' : '新增') + labels[kind] + '档位';
+    $('#editor-heading').textContent = (enabling ? '启用' : editing ? '编辑' : '新增')
+      + (drafting ? drafting.title : labels[kind]) + '档位';
+    $('#editor-direction').textContent = '触发方向 ' + signOf[comparison()];
   }
   function openEditor(rule, enable = false) {
+    drafting = undefined;
     editing = rule; enabling = enable; confirmation = undefined; revision++;
     $('#editor-error').textContent = ''; warning.hidden = true;
     $('#editor-pair').textContent = pair.base + ' / ' + pair.quote;
@@ -92,6 +102,18 @@
     if (!enable) target.focus();
     if (!enable) preview();
   }
+  function openDraft(draft) {
+    if (!pair || draft.symbol !== pair.symbol) return;
+    drafting = draft; editing = undefined; enabling = false; confirmation = undefined; revision++;
+    $('#editor-error').textContent = ''; warning.hidden = true;
+    $('#editor-pair').textContent = pair.base + ' / ' + pair.quote;
+    target.value = draft.target; target.readOnly = false;
+    selectKind(draft.kind); updateActions();
+    window.tickViews.open(editor);
+    target.focus();
+    preview();
+  }
+  window.addEventListener('trend-set-alert', event => openDraft(event.detail));
   function updateActions() {
     $('#cancel-rule').textContent = confirmation ? '返回修改' : '取消';
     $('#submit-rule').textContent = confirmation ? '仍然保存并触发' : '保存档位';
@@ -103,7 +125,7 @@
   }
   function explain(price) {
     warning.hidden = false;
-    warning.querySelector('p').textContent = (price || quote?.price || '') + ' ' + signs[kind] + ' ' + format(cleanTarget()) + '，保存或重新启用后该档会立即触发一次并写入记录。';
+    warning.querySelector('p').textContent = (price || quote?.price || '') + ' ' + signOf[comparison()] + ' ' + format(cleanTarget()) + '，保存或重新启用后该档会立即触发一次并写入记录。';
   }
   async function preview() {
     const seq = ++revision;
@@ -111,7 +133,8 @@
     warning.hidden = true;
     if (!cleanTarget() || (editing && editing.status !== 'enabled')) return;
     try {
-      const met = await invoke('preview_rule', {symbol:pair.symbol,kind,target:cleanTarget()});
+      const met = await invoke('preview_rule', {symbol:pair.symbol, kind, target:cleanTarget(),
+        comparison: drafting?.comparison ?? null, origin: drafting?.origin ?? null});
       if (met && seq === revision && !confirmation) explain();
     } catch { /* Invalid or incomplete input is checked on submit. */ }
   }
@@ -155,7 +178,8 @@
   form.addEventListener('submit', event => {
     event.preventDefault();
     const edit = enabling ? {type:'setEnabled',id:editing.id,enabled:true} : editing
-      ? {type:'update',id:editing.id,kind,target:cleanTarget()} : {type:'add',symbol:pair.symbol,kind,target:cleanTarget()};
+      ? {type:'update',id:editing.id,kind,target:cleanTarget()} : {type:'add',symbol:pair.symbol,kind,target:cleanTarget(),
+        comparison: drafting?.comparison ?? null, origin: drafting?.origin ?? null};
     commit(edit, editing);
   });
   $('#rules-history').addEventListener('click', () => $('#open-history').click());
@@ -167,7 +191,7 @@
       const row = document.createElement('li');
       row.dataset.record = record.ruleId + '-' + record.timeMs;
       const label = document.createElement('strong');
-      label.textContent = record.pair.base + ' / ' + record.pair.quote + ' · ' + labels[record.kind] + ' ' + signs[record.kind] + ' ' + format(record.target);
+      label.textContent = record.pair.base + ' / ' + record.pair.quote + ' · ' + labels[record.kind] + ' ' + signOf[record.comparison] + ' ' + format(record.target);
       const time = document.createElement('time'); time.textContent = when(record.timeMs);
       time.dateTime = new Date(record.timeMs).toISOString();
       const detail = document.createElement('small');

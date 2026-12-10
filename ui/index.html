@@ -115,7 +115,7 @@
   <dialog data-panel="editor" id="editor-dialog" aria-labelledby="editor-heading">
     <header class="detail-head" data-tauri-drag-region><h2 id="editor-heading"></h2><button class="close-view" data-close aria-label="关闭编辑">×</button></header>
     <form id="rule-form" class="view-body">
-      <div class="editor-columns"><label>币种<strong id="editor-pair"></strong></label><div><span>规则类型</span><div class="segments" id="rule-kind"><button type="button" data-kind="buy">买入价</button><button type="button" data-kind="takeProfit">止盈价</button></div></div></div>
+      <div class="editor-columns"><label>币种<strong id="editor-pair"></strong></label><div><span>规则类型</span><div class="segments" id="rule-kind"><button type="button" data-kind="buy">买入价</button><button type="button" data-kind="takeProfit">止盈价</button><button type="button" data-kind="stopLoss">止损价</button></div><small id="editor-direction"></small></div></div>
       <label for="rule-target">目标价 (USDT)</label><div class="price-entry"><input id="rule-target" inputmode="decimal" autocomplete="off" required><small>USDT</small></div>
       <div id="rule-preview" class="warning-box" aria-live="polite" hidden><strong>⚠　当前价已满足触发条件</strong><p></p></div>
       <p id="editor-error" class="error" role="alert"></p>
