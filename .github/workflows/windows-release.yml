@@ -38,9 +38,18 @@ jobs:
       - name: Build and sign the Windows installer
         env:
           TICK_UPDATER_PUBLIC_KEY: ${{ vars.TICK_UPDATER_PUBLIC_KEY }}
+          TICK_UPDATER_MIRROR_ORIGIN: ${{ vars.TICK_UPDATER_MIRROR_ORIGIN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node scripts/build-windows-release.mjs $env:GITHUB_REF_NAME release-notes.md
+
+      - name: Export optional mirror files
+        if: vars.TICK_UPDATER_MIRROR_ORIGIN != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: tick-windows-mirror
+          path: dist/windows-mirror/
+          if-no-files-found: error
 
       - name: Upload and verify draft release
         env:

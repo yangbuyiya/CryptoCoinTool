@@ -22,11 +22,16 @@ enum Stage {
     Idle,
     Checking,
     Current,
-    Available(Box<Update>, Option<&'static str>),
+    Available(Box<Candidate>, Option<&'static str>),
     Downloading(Release, Progress),
-    Ready(Box<Update>, Vec<u8>),
+    Ready(Box<Candidate>, Vec<u8>),
     Installing(Release),
     CheckFailed,
+}
+
+struct Candidate {
+    update: Update,
+    source: usize,
 }
 
 #[derive(Clone, Serialize)]
@@ -118,16 +123,16 @@ impl Updates {
             Stage::Checking => Phase::Checking,
             Stage::Current => Phase::Current,
             Stage::CheckFailed => Phase::CheckFailed,
-            Stage::Available(update, error) => Phase::Available {
-                release: Release::from(update.as_ref()),
+            Stage::Available(candidate, error) => Phase::Available {
+                release: Release::from(&candidate.update),
                 error: *error,
             },
             Stage::Downloading(release, progress) => Phase::Downloading {
                 release: release.clone(),
                 progress: *progress,
             },
-            Stage::Ready(update, bytes) => Phase::Ready {
-                release: Release::from(update.as_ref()),
+            Stage::Ready(candidate, bytes) => Phase::Ready {
+                release: Release::from(&candidate.update),
                 received: bytes.len(),
             },
             Stage::Installing(release) => Phase::Installing {
@@ -141,7 +146,8 @@ fn allowed_url(config: &Config, url: &Url) -> bool {
     url.username().is_empty()
         && url.password().is_none()
         && (url.scheme() == "https"
-            || (config.dangerous_insecure_transport_protocol
+            || (cfg!(debug_assertions)
+                && config.dangerous_insecure_transport_protocol
                 && url.scheme() == "http"
                 && url.host_str() == Some("127.0.0.1")))
 }
@@ -170,6 +176,22 @@ async fn check_source<R: Runtime>(
         return Err(Error::InsecureTransportProtocol);
     }
     Ok(update)
+}
+
+async fn check_sources(
+    app: &AppHandle,
+    config: &Config,
+) -> tauri_plugin_updater::Result<Option<Candidate>> {
+    let mut result = Err(Error::EmptyEndpoints);
+    for (source, endpoint) in config.endpoints.iter().enumerate() {
+        match check_source(app, config, endpoint).await {
+            Ok(Some(update)) => return Ok(Some(Candidate { update, source })),
+            Ok(None) => result = Ok(None),
+            Err(error) if result.is_err() => result = Err(error),
+            Err(_) => {}
+        }
+    }
+    result
 }
 
 #[tauri::command]
@@ -219,7 +241,7 @@ pub async fn check_updates(app: AppHandle, silent: bool) -> Status {
         started
     };
     if started {
-        let result = check_source(&app, &updates.config, &updates.config.endpoints[0]).await;
+        let result = check_sources(&app, &updates.config).await;
         *updates.stage.lock().unwrap() = match result {
             Ok(Some(update)) => Stage::Available(Box::new(update), None),
             Ok(None) => Stage::Current,
@@ -258,6 +280,48 @@ async fn download(app: &AppHandle, update: &mut Update) -> tauri_plugin_updater:
         .await
 }
 
+async fn download_with_fallback(
+    app: &AppHandle,
+    config: &Config,
+    candidate: &mut Candidate,
+) -> tauri_plugin_updater::Result<Vec<u8>> {
+    let mut failure = match download(app, &mut candidate.update).await {
+        Err(error @ (Error::Network(_) | Error::Reqwest(_))) => error,
+        result => return result,
+    };
+    for (source, endpoint) in config.endpoints.iter().enumerate() {
+        if source == candidate.source {
+            continue;
+        }
+        let Ok(Some(mut alternate)) = check_source(app, config, endpoint).await else {
+            continue;
+        };
+        if alternate.version != candidate.update.version
+            || alternate.target != candidate.update.target
+            || alternate.signature.trim() != candidate.update.signature.trim()
+        {
+            continue;
+        }
+        let updates = app.state::<Updates>();
+        if let Stage::Downloading(_, progress) = &mut *updates.stage.lock().unwrap() {
+            *progress = Progress::default();
+        }
+        let _ = app.emit("update-progress", update_status(app.clone(), updates));
+        match download(app, &mut alternate).await {
+            Ok(bytes) => {
+                *candidate = Candidate {
+                    update: alternate,
+                    source,
+                };
+                return Ok(bytes);
+            }
+            Err(error @ (Error::Network(_) | Error::Reqwest(_))) => failure = error,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(failure)
+}
+
 fn download_message(error: &Error) -> &'static str {
     match error {
         Error::Minisign(_)
@@ -277,14 +341,13 @@ pub async fn download_update(app: AppHandle) -> Result<Status, String> {
         let Stage::Available(candidate, _) = &*stage else {
             return Err("当前没有可下载的更新".into());
         };
-        let downloading =
-            Stage::Downloading(Release::from(candidate.as_ref()), Progress::default());
+        let downloading = Stage::Downloading(Release::from(&candidate.update), Progress::default());
         let Stage::Available(candidate, _) = std::mem::replace(&mut *stage, downloading) else {
             unreachable!();
         };
         candidate
     };
-    let result = download(&app, &mut candidate).await;
+    let result = download_with_fallback(&app, &updates.config, &mut candidate).await;
     *updates.stage.lock().unwrap() = match result {
         Ok(bytes) => Stage::Ready(candidate, bytes),
         Err(error) => {
@@ -303,10 +366,10 @@ pub fn install_update(app: AppHandle, version: String) -> Result<(), String> {
         let Stage::Ready(candidate, _) = &*stage else {
             return Err("请先下载更新并通过签名验证".into());
         };
-        if candidate.version != version {
+        if candidate.update.version != version {
             return Err("待安装版本已变化，请重新确认".into());
         }
-        let installing = Stage::Installing(Release::from(candidate.as_ref()));
+        let installing = Stage::Installing(Release::from(&candidate.update));
         let Stage::Ready(candidate, bytes) = std::mem::replace(&mut *stage, installing) else {
             unreachable!();
         };
@@ -315,7 +378,7 @@ pub fn install_update(app: AppHandle, version: String) -> Result<(), String> {
     let result = crate::widget_window::save_before_exit(&app)
         .map_err(|error| format!("无法保存窗口设置：{error}"))
         .and_then(|_| {
-            candidate.install(&bytes).map_err(|error| {
+            candidate.update.install(&bytes).map_err(|error| {
                 eprintln!("无法安装版本更新：{error}");
                 "无法启动 Windows 更新安装程序。请重试或打开发布页。".to_string()
             })

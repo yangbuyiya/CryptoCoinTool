@@ -10,6 +10,7 @@ const [tag, notesFile] = process.argv.slice(2);
 const version = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(tag || '')?.[1];
 const repository = process.env.GITHUB_REPOSITORY || 'yangbuyiya/Crypto-Coin-Tool';
 const publicKey = process.env.TICK_UPDATER_PUBLIC_KEY?.trim();
+const mirrorOrigin = process.env.TICK_UPDATER_MIRROR_ORIGIN?.trim();
 const target = 'x86_64-pc-windows-msvc';
 
 function requireRelease(condition, message) {
@@ -20,6 +21,13 @@ requireRelease(process.platform === 'win32', 'Windows installer builds require W
 requireRelease(version, 'Use a stable version tag such as v0.1.1.');
 requireRelease(/^[\w.-]+\/[\w.-]+$/.test(repository), 'Invalid GitHub repository name.');
 requireRelease(publicKey && process.env.TAURI_SIGNING_PRIVATE_KEY?.trim(), 'Configure the TICK updater public key and Tauri signing private key.');
+let mirror;
+if (mirrorOrigin) {
+  const url = new URL(mirrorOrigin);
+  requireRelease(url.protocol === 'https:' && !url.username && !url.password
+    && url.pathname === '/' && !url.search && !url.hash, 'The mirror must be an HTTPS origin without a path, credentials, query or fragment.');
+  mirror = new URL('/Crypto-Coin-Tool/releases/', url);
+}
 const tauri = readJson('src-tauri/tauri.conf.json');
 const cargo = readFileSync(join(root, 'src-tauri/Cargo.toml'), 'utf8');
 const cargoLock = readFileSync(join(root, 'src-tauri/Cargo.lock'), 'utf8');
@@ -38,10 +46,11 @@ const temp = mkdtempSync(join(tmpdir(), 'tick-windows-release-'));
 const overrideFile = join(temp, 'release.json');
 try {
   const releaseBase = `https://github.com/${repository}/releases`;
-  const endpoint = `${releaseBase}/latest/download/latest.json`;
+  const githubEndpoint = `${releaseBase}/latest/download/latest.json`;
+  const endpoints = mirror ? [new URL('latest/latest.json', mirror).href, githubEndpoint] : [githubEndpoint];
   writeFileSync(overrideFile, JSON.stringify({
     bundle: { createUpdaterArtifacts: true },
-    plugins: { updater: { pubkey: publicKey, endpoints: [endpoint] } },
+    plugins: { updater: { pubkey: publicKey, endpoints } },
   }));
   const build = spawnSync(process.execPath, [
     join(root, 'node_modules/@tauri-apps/cli/tauri.js'),
@@ -80,7 +89,23 @@ try {
       },
     },
   };
-  writeFileSync(join(output, 'latest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  const writeManifest = (path, contents) => writeFileSync(path, JSON.stringify(contents, null, 2) + '\n');
+  writeManifest(join(output, 'latest.json'), manifest);
+  if (mirror) {
+    const mirrorOut = join(root, 'dist', 'windows-mirror', 'Crypto-Coin-Tool', 'releases');
+    const mirrorVersion = join(mirrorOut, tag);
+    const mirrorLatest = join(mirrorOut, 'latest');
+    mkdirSync(mirrorVersion, { recursive: true });
+    mkdirSync(mirrorLatest, { recursive: true });
+    for (const file of [installer, sigName]) copyFileSync(join(bundle, file), join(mirrorVersion, file));
+    const mirroredAsset = {
+      url: new URL(`${tag}/${encodeURIComponent(installer)}`, mirror).href,
+      signature,
+    };
+    writeManifest(join(mirrorLatest, 'latest.json'), {
+      ...manifest, platforms: { 'windows-x86_64': mirroredAsset },
+    });
+  }
   console.log(`Signed Windows release staged in ${output}`);
 } finally {
   rmSync(overrideFile, { force: true });

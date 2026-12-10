@@ -29,6 +29,8 @@ NSIS 安装程序输出到 `src-tauri/target/release/bundle/nsis/`。系统通�
 
 同步更新 Tauri、Cargo、npm 配置及锁文件的版本，再推送对应 `v主版本.次版本.修订号` 标签。工作流生成 Windows x64 NSIS 安装包、签名和 `latest.json`，核对草稿资产后发布。维护者也可在本地注入相同的三个环境变量并运行 `node scripts/build-windows-release.mjs v0.1.1 <发布说明文件>` 产出发布附件。
 
+有自己的 HTTPS 镜像时，可配置 `TICK_UPDATER_MIRROR_ORIGIN`（只填源站地址）。构建会为该镜像生成同一份签名的安装包和单独的清单，GitHub Actions 将它们保存为 `tick-windows-mirror` 附件。将附件按目录发布到镜像，先上传 `Crypto-Coin-Tool/releases/<标签>/` 的安装包和签名，确认可下载后再更新 `Crypto-Coin-Tool/releases/latest/latest.json`。客户端优先查镜像，GitHub Releases 提供备用下载。
+
 ## 测试
 
 ```sh
