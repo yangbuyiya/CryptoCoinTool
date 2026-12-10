@@ -130,6 +130,7 @@ pub struct WindowSettings {
     pub size: Option<[u32; 2]>,
     pub always_on_top: bool,
     pub opacity: u8,
+    pub global_opacity: bool,
 }
 
 impl Default for WindowSettings {
@@ -139,6 +140,7 @@ impl Default for WindowSettings {
             size: None,
             always_on_top: false,
             opacity: 100,
+            global_opacity: false,
         }
     }
 }
@@ -382,6 +384,8 @@ mod migration_tests {
         fs::write(&path, &original).unwrap();
         let mut store = Store::open(path.clone()).unwrap();
         let migrated = store.config().clone();
+        assert_eq!(migrated.window.opacity, 72);
+        assert!(!migrated.window.global_opacity);
         assert_eq!(migrated.rules[0].comparison, Comparison::AtOrBelow);
         assert_eq!(migrated.rules[1].comparison, Comparison::AtOrAbove);
         assert_eq!(migrated.history[0].comparison, Comparison::AtOrAbove);
@@ -404,6 +408,7 @@ mod migration_tests {
         store
             .edit(|c| {
                 c.window.opacity = 80;
+                c.window.global_opacity = true;
                 Ok(())
             })
             .unwrap();

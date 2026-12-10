@@ -165,7 +165,7 @@ input::placeholder { color: #97a6a4; }
 #managed-pairs .dragging { background: #293048; }
 #managed-pairs .drop-target { box-shadow: inset 0 2px var(--blue); }
 
-main, dialog { position: relative; isolation: isolate; background: transparent; }
+main, dialog { position: relative; isolation: isolate; background: transparent; opacity: var(--window-opacity, 1); }
 dialog { position: fixed; }
 main::before, dialog::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; background: var(--surface); opacity: var(--widget-opacity, 1); }
 main { --bar-height: 27px; --foot-height: 15px; }
@@ -177,8 +177,8 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .pref-line, .pref-opacity { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; font-size: 11px; }
 .prefs small, .prefs-note { color: var(--dim); font-size: 9px; font-weight: 400; }
 .pref-line small { display: block; margin-top: 3px; }
-#keep-on-top { appearance: none; cursor: pointer; margin: 0; width: 44px; height: 24px; border: 0; border-radius: 13px; background: radial-gradient(circle at 12px center, white 8px, transparent 9px) #474c59; }
-#keep-on-top:checked { background: radial-gradient(circle at 32px center, white 8px, transparent 9px) var(--blue); }
+.pref-line input[role="switch"] { appearance: none; cursor: pointer; margin: 0; width: 44px; height: 24px; border: 0; border-radius: 13px; background: radial-gradient(circle at 12px center, white 8px, transparent 9px) #474c59; }
+.pref-line input[role="switch"]:checked { background: radial-gradient(circle at 32px center, white 8px, transparent 9px) var(--blue); }
 .pref-opacity { display: grid; grid-template-columns: 1fr auto; gap: 4px; border-block: 1px solid var(--line); }
 #opacity { appearance: none; width: 100%; height: 13px; margin: 3px 0 0; grid-column: span 2; background: transparent; cursor: pointer; }
 #opacity::-webkit-slider-runnable-track { height: 6px; border-radius: 4px; background: linear-gradient(to right, var(--blue) var(--range-progress), var(--line) var(--range-progress)); }

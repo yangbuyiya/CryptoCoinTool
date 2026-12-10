@@ -135,6 +135,7 @@ pub fn set_window_settings(
     store: State<'_, Mutex<Store>>,
     always_on_top: bool,
     opacity: u8,
+    global_opacity: bool,
 ) -> Result<WindowSettings, String> {
     if !(MIN_OPACITY..=100).contains(&opacity) {
         return Err("不透明度必须在 45% 到 100% 之间".into());
@@ -146,6 +147,7 @@ pub fn set_window_settings(
     let result = store.lock().unwrap().edit(|config| {
         config.window.always_on_top = always_on_top;
         config.window.opacity = opacity;
+        config.window.global_opacity = global_opacity;
         Ok(config.window.clone())
     });
     if result.is_err() {

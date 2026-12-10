@@ -2,6 +2,7 @@
   const { invoke } = window.__TAURI__.core;
   const top = document.querySelector('#keep-on-top');
   const opacity = document.querySelector('#opacity');
+  const globalOpacity = document.querySelector('#global-opacity');
   const opacityValue = document.querySelector('#opacity-value');
   const settingsDialog = document.querySelector('#settings-dialog');
   const error = document.querySelector('#window-error');
@@ -10,8 +11,11 @@
   window.tickWindowSettingsSaved = () => pending;
 
   function applyOpacity() {
-    document.documentElement.style.setProperty('--widget-opacity', Number(opacity.value) / 100);
-    opacity.style.setProperty('--range-progress', ((Number(opacity.value) - 45) / 55 * 100) + '%');
+    const value = Number(opacity.value);
+    const style = document.documentElement.style;
+    style.setProperty('--widget-opacity', globalOpacity.checked ? 1 : value / 100);
+    style.setProperty('--window-opacity', globalOpacity.checked ? value / 100 : 1);
+    opacity.style.setProperty('--range-progress', ((value - 45) / 55 * 100) + '%');
     opacity.setAttribute('aria-valuetext', `${opacity.value}%`);
     opacityValue.value = `${opacity.value}%`;
   }
@@ -26,17 +30,19 @@
     top.checked = settings.alwaysOnTop;
     document.querySelector('#toggle-pin').setAttribute('aria-pressed', String(top.checked));
     opacity.value = settings.opacity;
+    globalOpacity.checked = settings.globalOpacity;
     applyOpacity();
   }
 
   function save() {
-    const requested = { alwaysOnTop: top.checked, opacity: Number(opacity.value) };
+    const requested = { alwaysOnTop: top.checked, opacity: Number(opacity.value), globalOpacity: globalOpacity.checked };
     pending = pending.then(async () => {
       try {
         committed = await invoke('set_window_settings', requested);
         error.textContent = '';
       } catch (failure) {
-        if (committed && top.checked === requested.alwaysOnTop && Number(opacity.value) === requested.opacity) {
+        if (committed && top.checked === requested.alwaysOnTop && Number(opacity.value) === requested.opacity
+          && globalOpacity.checked === requested.globalOpacity) {
           render(committed);
         }
         error.textContent = String(failure);
@@ -74,6 +80,10 @@
   document.querySelector('#toggle-pin').addEventListener('click', () => top.click());
   opacity.addEventListener('input', applyOpacity);
   opacity.addEventListener('change', save);
+  globalOpacity.addEventListener('change', () => {
+    applyOpacity();
+    save();
+  });
   document.querySelector('#minimize-window').addEventListener('click', () => control('minimize'));
   document.querySelector('#exit-window').addEventListener('click', () => control('exit'));
   invoke('window_settings').then((settings) => {
