@@ -1,0 +1,93 @@
+name: Windows Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust and frontend dependencies
+        run: |
+          rustup update stable
+          rustup default stable
+          npm ci
+
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $notes = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$env:GITHUB_REF_NAME" --jq '.body'
+          if ($LASTEXITCODE -ne 0) { throw 'Release notes could not be generated.' }
+          $notes | Set-Content -Encoding utf8 release-notes.md
+
+      - name: Build and sign the Windows installer
+        env:
+          TICK_UPDATER_PUBLIC_KEY: ${{ vars.TICK_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/build-windows-release.mjs $env:GITHUB_REF_NAME release-notes.md
+
+      - name: Upload and verify draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $manifest = Get-Content -Raw -LiteralPath dist/windows-release/latest.json | ConvertFrom-Json
+          $platform = $manifest.platforms.'windows-x86_64'
+          $installer = [Uri]::UnescapeDataString(($platform.url -split '/')[-1])
+          $assetNames = @($installer, "$installer.sig", 'latest.json')
+          $existing = gh release view $tag --json isDraft 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            if (-not ($existing | ConvertFrom-Json).isDraft) { throw "$tag is already published." }
+          } else {
+            gh release create $tag --verify-tag --draft --title "刻度 TICK $tag" --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw 'Draft could not be created.' }
+          }
+          $assetPaths = $assetNames | ForEach-Object { Join-Path 'dist/windows-release' $_ }
+          gh release upload $tag @assetPaths --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Draft asset upload failed.' }
+          $assets = gh release view $tag --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { throw 'Draft assets could not be verified.' }
+          foreach ($name in $assetNames) {
+            if ($name -cnotin $assets) { throw "Missing release asset: $name" }
+          }
+          gh release edit $tag --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Draft could not be published.' }
+
+      - name: Verify public update endpoint
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/latest.json"
+          $expected = Get-Content -Raw -LiteralPath dist/windows-release/latest.json | ConvertFrom-Json
+          $expectedAsset = $expected.platforms.'windows-x86_64'
+          for ($attempt = 0; $attempt -lt 6; $attempt++) {
+            try {
+              $live = Invoke-RestMethod -Uri $source -TimeoutSec 15
+              $liveAsset = $live.platforms.'windows-x86_64'
+              if ($live.version -ne $expected.version -or $liveAsset.url -cne $expectedAsset.url -or $liveAsset.signature -cne $expectedAsset.signature) {
+                throw 'Public update manifest does not match the staged release.'
+              }
+              Invoke-WebRequest -Method Head -Uri $liveAsset.url -TimeoutSec 15 | Out-Null
+              Invoke-WebRequest -Method Head -Uri "$($liveAsset.url).sig" -TimeoutSec 15 | Out-Null
+              exit 0
+            } catch {
+              if ($attempt -eq 5) { throw }
+              Start-Sleep -Seconds 5
+            }
+          }

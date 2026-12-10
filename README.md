@@ -9,6 +9,7 @@ Windows 轻量级加密货币桌面小窗。自选列表使用 Binance 的 USDT 
 - 点击行情行或顶栏铃铛可进入到价提醒。窗口设置可查看触发记录。每档每次启用后触发一次。
 - 拖动顶栏移动，拖动边缘缩放。图钉切换置顶，设置可调节背景不透明度。窗口位置、尺寸和偏好自动保存。点击行情顶栏「×」收起，后台继续更新报价并判定提醒。设置中可退出应用。
 - 移出自选会暂停该交易对的全部提醒，配置和记录会保留。重新加入后可手动启用规则。
+- 在窗口设置的「版本更新」中检查、下载新版。下载时继续看盘，确认安装后应用会短暂停止并自动重开。已安装 0.1.0 的用户从 [GitHub Releases](https://github.com/yangbuyiya/Crypto-Coin-Tool/releases) 手动覆盖安装一次，后续可在设置中升级。
 
 ## 本地构建
 
@@ -21,6 +22,12 @@ npm run build
 ```
 
 NSIS 安装程序输出到 `src-tauri/target/release/bundle/nsis/`。系统通知应使用安装后的应用验证。
+
+## 发布 Windows 更新
+
+在项目仓库配置 GitHub Actions 变量 `TICK_UPDATER_PUBLIC_KEY`，值为 Tauri signer 生成的公钥。将配对私钥存入 Secret `TAURI_SIGNING_PRIVATE_KEY`。密钥有密码时同时配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。保管现有私钥，使已经安装的版本可以验证后续更新。
+
+同步更新 Tauri、Cargo、npm 配置及锁文件的版本，再推送对应 `v主版本.次版本.修订号` 标签。工作流生成 Windows x64 NSIS 安装包、签名和 `latest.json`，核对草稿资产后发布。维护者也可在本地注入相同的三个环境变量并运行 `node scripts/build-windows-release.mjs v0.1.1 <发布说明文件>` 产出发布附件。
 
 ## 测试
 
