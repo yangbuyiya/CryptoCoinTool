@@ -86,7 +86,3 @@ cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_
 ```
 
 第一条运行离线回归，第二条使用 Binance 公共行情检查现货目录、实时订阅及断流后的快照回退。
-
-## 发布 Windows 更新
-
-用 `npm run release` 发布下一个版本，或用 `npm run release -- --republish v0.1.1` 重发指定标签。预览、失败恢复和签名配置见 [Windows 发版指南](docs/windows-release.md)。

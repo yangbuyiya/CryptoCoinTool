@@ -86,7 +86,3 @@ cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_
 ```
 
 The second command uses Binance's public market data to check pair discovery, live subscriptions, and snapshot fallback.
-
-## Windows releases
-
-Run `npm run release` to publish the next version. Use `npm run release -- --republish v0.1.1` to replace the build for an existing tag during development. [Windows release guide (Chinese)](docs/windows-release.md)
