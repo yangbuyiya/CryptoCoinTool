@@ -30,7 +30,7 @@ function compareVersions(a, b) {
 
 function parseVersion(version) {
   const match = versionPattern.exec(version);
-  if (!match) return undefined;
+  if (!match || match[0] !== version) return undefined;
   const parts = match.slice(1).map(Number);
   return parts.every(Number.isSafeInteger) ? parts : undefined;
 }
@@ -67,7 +67,7 @@ function releaseNotes(tag, subjects) {
   return lines.join('\n');
 }
 
-function prepareCommit(head, tag, files, notesPath, notes) {
+function prepareCommit(head, tag, files, notesPath, notes, replacedTag) {
   const version = tag.slice(1);
   const changes = files.map(({ path, fields, before }) => ({
     path,
@@ -76,6 +76,7 @@ function prepareCommit(head, tag, files, notesPath, notes) {
       content.replace(field, (_, prefix, _version, suffix) => prefix + version + suffix), before),
   }));
   const notePath = join(root, notesPath);
+  const beforeNotes = existsSync(notePath) ? readFileSync(notePath, 'utf8') : undefined;
   mkdirSync(dirname(notePath), { recursive: true });
   const written = [];
   const paths = [...files.map(file => file.path), notesPath];
@@ -84,10 +85,13 @@ function prepareCommit(head, tag, files, notesPath, notes) {
       writeFileSync(join(root, change.path), change.after);
       written.push(change);
     }
-    writeFileSync(notePath, notes, { flag: 'wx' });
-    written.push({ path: notesPath, after: notes });
+    writeFileSync(notePath, notes, { flag: beforeNotes === undefined ? 'wx' : 'w' });
+    written.push({ path: notesPath, before: beforeNotes, after: notes });
     git('add', '--', ...paths);
-    git('commit', '--only', '-m', `chore(release): ${tag}`, '--', ...paths);
+    const message = replacedTag
+      ? ['--allow-empty', '-m', `chore(republish): ${tag}`, '-m', `Replaces-Tag: ${replacedTag}`]
+      : ['-m', `chore(release): ${tag}`];
+    git('commit', '--only', ...message, '--', ...paths);
   } catch (error) {
     if (written.length && git('rev-parse', 'HEAD') === head) {
       git('reset', '--quiet', 'HEAD', '--', ...written.map(change => change.path));
@@ -105,11 +109,13 @@ function prepareCommit(head, tag, files, notesPath, notes) {
 function release() {
   const args = process.argv.slice(2);
   const modes = args.filter(arg => arg !== '--dry-run');
-  const mode = modes[0] ?? 'patch';
-  const component = ['major', 'minor', 'patch'].indexOf(mode);
+  const reissue = modes[0] === '--republish';
+  const requestedTag = reissue ? modes[1] : undefined;
+  const component = ['major', 'minor', 'patch'].indexOf(modes[0] ?? 'patch');
   const dryRun = args.includes('--dry-run');
-  if (component < 0 || modes.length > 1) {
-    throw new Error('用法：npm run release -- [patch|minor|major] [--dry-run]');
+  if (reissue ? modes.length !== 2 || !requestedTag?.startsWith('v') || !parseVersion(requestedTag.slice(1))
+    : component < 0 || modes.length > 1) {
+    throw new Error('用法：npm run release -- [patch|minor|major | --republish vX.Y.Z] [--dry-run]');
   }
   if (git('symbolic-ref', '--short', 'HEAD') !== 'main' || git('status', '--porcelain')) {
     throw new Error('请在工作区干净的 main 分支执行发版。');
@@ -118,7 +124,8 @@ function release() {
   const head = git('rev-parse', 'HEAD');
   const currentTag = `v${version}`;
   const currentNotes = `release-notes/${currentTag}.md`;
-  const prepared = git('log', '-1', '--format=%s') === `chore(release): ${currentTag}`
+  const headSubject = git('log', '-1', '--format=%s');
+  const prepared = headSubject === `chore(release): ${currentTag}`
     && existsSync(join(root, currentNotes));
 
   if (dryRun && prepared) {
@@ -133,6 +140,11 @@ function release() {
     const upstream = remote.get(main);
     if (!upstream) throw new Error('origin 上找不到 main。');
     git('merge-base', '--is-ancestor', upstream, head);
+  }
+
+  if (reissue) {
+    republish(requestedTag, dryRun, remote, head, headSubject, files, version);
+    return;
   }
 
   if (prepared) {
@@ -155,13 +167,11 @@ function release() {
 
   const tags = git('tag', '--merged', 'HEAD', '--sort=-version:refname').split('\n');
   const lastTag = tags.find(tag => tag.startsWith('v') && parseVersion(tag.slice(1)));
-  const values = parseVersion(version);
+  let values = parseVersion(version);
   const stableTags = [...tags, ...remote.keys()].map(ref => ref.replace(/^refs\/tags\//, ''));
-  if (stableTags.some(tag => {
+  for (const tag of stableTags) {
     const candidate = tag.startsWith('v') && parseVersion(tag.slice(1));
-    return candidate && compareVersions(candidate, values) > 0;
-  })) {
-    throw new Error('已存在高于当前配置版本的标签，请先同步 main 上的版本配置。');
+    if (candidate && compareVersions(candidate, values) > 0) values = candidate;
   }
   const next = values.map((value, index) => index > component ? 0 : value + Number(index === component)).join('.');
   if (!parseVersion(next)) throw new Error('下一个版本超出支持的范围。');
@@ -182,6 +192,56 @@ function release() {
   prepareCommit(head, tag, files, notesPath, notes);
   git('tag', '-a', tag, '-m', `刻度 TICK ${tag}`);
   pushRelease(tag);
+}
+
+function republish(tag, dryRun, remote, head, headSubject, files, version) {
+  const ref = `refs/tags/${tag}`;
+  const remoteTag = remote.get(ref);
+  const localTag = git('tag', '--list', tag) ? git('rev-parse', ref) : undefined;
+  const notesPath = `release-notes/${tag}.md`;
+  const alreadyPushed = remoteTag && remoteTag === localTag && git('rev-parse', `${ref}^{commit}`) === head;
+  const prepared = headSubject === `chore(republish): ${tag}` && version === tag.slice(1) && !alreadyPushed;
+  let replacedTag = remoteTag;
+
+  if (prepared) {
+    replacedTag = /^Replaces-Tag: ([0-9a-f]{40,64})\s*$/m.exec(git('log', '-1', '--format=%b'))?.[1];
+    if (!replacedTag || !existsSync(join(root, notesPath))) throw new Error(`${tag} 的重发提交不完整。`);
+    if (remoteTag && remoteTag !== replacedTag) throw new Error(`远端标签 ${tag} 已由其他操作更新。`);
+    if (dryRun) {
+      console.log(readFileSync(join(root, notesPath), 'utf8'));
+      return;
+    }
+  } else {
+    if (!(dryRun ? localTag : remoteTag)) throw new Error(`找不到要重发的标签 ${tag}。`);
+    const targetVersion = parseVersion(tag.slice(1));
+    const mergedTags = git('tag', '--merged', 'HEAD', '--sort=-version:refname').split('\n');
+    const previousTag = mergedTags.find(name => {
+      const candidate = name.startsWith('v') && parseVersion(name.slice(1));
+      return candidate && compareVersions(candidate, targetVersion) < 0;
+    });
+    const base = previousTag ?? (mergedTags.includes(tag) ? tag : undefined);
+    const range = base ? `${base}..HEAD` : 'HEAD';
+    const subjects = git('log', '--no-merges', '--format=%s', range).split('\n')
+      .filter(subject => subject && !/^chore\((release|republish)\): v/.test(subject));
+    const notes = !subjects.length && existsSync(join(root, notesPath))
+      ? readFileSync(join(root, notesPath), 'utf8')
+      : releaseNotes(tag, subjects);
+    console.log(`重发 ${tag}，同步版本文件并更新 ${notesPath}`);
+    console.log(notes);
+    if (dryRun) return;
+    prepareCommit(head, tag, files, notesPath, notes, replacedTag);
+  }
+
+  if (!localTag || git('rev-parse', `${ref}^{commit}`) !== git('rev-parse', 'HEAD')) {
+    git('tag', '-f', '-a', tag, '-m', `刻度 TICK ${tag}`);
+  }
+  try {
+    if (remoteTag) git('push', `--force-with-lease=${ref}:${replacedTag}`, 'origin', `:${ref}`);
+    git('push', '--atomic', `--force-with-lease=${ref}:`, 'origin', `HEAD:${main}`, ref);
+  } catch (error) {
+    throw new Error(`${tag} 已在本地准备好。可以重新运行 npm run release -- --republish ${tag} 续推。`, { cause: error });
+  }
+  console.log(`${tag} 已重新推送到 GitHub。Windows Build and Release 将自动运行。`);
 }
 
 function pushRelease(tag) {

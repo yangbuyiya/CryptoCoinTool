@@ -29,6 +29,10 @@ NSIS 安装程序输出到 `src-tauri/target/release/bundle/nsis/`。系统通�
 
 运行 `npm run release -- --dry-run` 可预览新版本和发布说明。需要增加次版本或主版本时，分别运行 `npm run release -- minor` 或 `npm run release -- major`。如果提交和标签已经生成但推送失败，修复网络后再次运行 `npm run release` 会续推该版本。
 
+开发阶段需要重发已有版本时，运行 `npm run release -- --republish v0.1.1`。脚本将当前代码的版本文件和发布说明同步到指定版本，重建本地与远端的同名标签。标签推送会触发 Action，为同一条 GitHub Release 更新安装包、签名、清单和说明。重发较早版本时，最新更新入口继续提供较高版本。可追加 `--dry-run` 预览。推送失败后，重复同一条命令可续推。
+
+应用内更新只提示更高版本。已经安装同一版本的用户可从 Releases 下载重发的安装包并覆盖安装。
+
 在 GitHub 的 **Actions → Windows Build and Release** 手动运行，留空 `release_tag` 可下载 `tick-windows-x64-test` 中的 NSIS 测试包。若标签构建在公开前失败，可从默认分支手动传入现有 `release_tag`，用标签对应的应用源码继续发布。
 
 在项目仓库配置 GitHub Actions 变量 `TICK_UPDATER_PUBLIC_KEY`，值为 Tauri signer 生成的公钥。将配对私钥存入 Secret `TAURI_SIGNING_PRIVATE_KEY`。密钥有密码时同时配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。保管现有私钥，使已经安装的版本可以验证后续更新。
