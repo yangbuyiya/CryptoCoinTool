@@ -5,6 +5,11 @@
   const target = $('#rule-target'), warning = $('#rule-preview'), error = $('#rule-error');
   const list = $('#rules'), select = $('#rule-pair');
   const labels = { buy: '买入价', takeProfit: '止盈价', stopLoss: '止损价' };
+  function ruleLabel(rule) {
+    if (!rule.origin) return labels[rule.kind];
+    const side = rule.origin.side === 'long' ? '做多' : '做空';
+    return side + ({stop:'止损', tp1:'第一止盈', tp2:'第二止盈'})[rule.origin.level];
+  }
   const signOf = { atOrBelow: '≤', atOrAbove: '≥' };
   const defaultComparison = { buy: 'atOrBelow', takeProfit: 'atOrAbove', stopLoss: 'atOrBelow' };
   const statuses = { enabled: '监测中', paused: '已暂停', triggered: '已触发' };
@@ -61,7 +66,7 @@
       const h = document.createElement('h3'); h.textContent = labels[ruleKind] + ' · ' + group.length + ' 档'; list.append(h);
       for (const rule of group) {
         const row = document.createElement('article'); row.className = 'tier'; row.dataset.status = rule.status; row.dataset.id = rule.id;
-        const title = document.createElement('span'); title.textContent = labels[rule.kind];
+        const title = document.createElement('span'); title.textContent = ruleLabel(rule);
         const value = document.createElement('strong'); value.textContent = signOf[rule.comparison] + ' ' + format(rule.target) + ' USDT';
         const tag = document.createElement('span'); tag.className = 'tier-status'; tag.textContent = statuses[rule.status];
         const actions = document.createElement('div'); actions.className = 'tier-actions';
@@ -85,10 +90,10 @@
     kind = value;
     for (const b of form.querySelectorAll('[data-kind]')) {
       b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
-      b.disabled = enabling || Boolean(drafting);
+      b.disabled = enabling || Boolean(drafting || editing?.origin);
     }
     $('#editor-heading').textContent = (enabling ? '启用' : editing ? '编辑' : '新增')
-      + (drafting ? drafting.title : labels[kind]) + '档位';
+      + (drafting ? drafting.title : editing?.origin ? ruleLabel(editing) : labels[kind]) + '档位';
     $('#editor-direction').textContent = '触发方向 ' + signOf[comparison()];
   }
   function openEditor(rule, enable = false) {
@@ -134,7 +139,7 @@
     if (!cleanTarget() || (editing && editing.status !== 'enabled')) return;
     try {
       const met = await invoke('preview_rule', {symbol:pair.symbol, kind, target:cleanTarget(),
-        comparison: drafting?.comparison ?? null, origin: drafting?.origin ?? null});
+        comparison: comparison(), origin: drafting?.origin ?? editing?.origin ?? null});
       if (met && seq === revision && !confirmation) explain();
     } catch { /* Invalid or incomplete input is checked on submit. */ }
   }
@@ -182,7 +187,6 @@
         comparison: drafting?.comparison ?? null, origin: drafting?.origin ?? null};
     commit(edit, editing);
   });
-  $('#rules-history').addEventListener('click', () => $('#open-history').click());
   const historyDialog = $('#history-dialog'), history = $('#history'), historyEmpty = $('#history-empty'), historyError = $('#history-error');
   let activeRecord;
   const deliveryText = { pending:'Windows 通知待确认', sent:'Windows 通知已发送', failed:'Windows 通知发送失败' };
@@ -191,7 +195,7 @@
       const row = document.createElement('li');
       row.dataset.record = record.ruleId + '-' + record.timeMs;
       const label = document.createElement('strong');
-      label.textContent = record.pair.base + ' / ' + record.pair.quote + ' · ' + labels[record.kind] + ' ' + signOf[record.comparison] + ' ' + format(record.target);
+      label.textContent = record.pair.base + ' / ' + record.pair.quote + ' · ' + ruleLabel(record) + ' ' + signOf[record.comparison] + ' ' + format(record.target);
       const time = document.createElement('time'); time.textContent = when(record.timeMs);
       time.dateTime = new Date(record.timeMs).toISOString();
       const detail = document.createElement('small');
@@ -218,10 +222,12 @@
     if (historyDialog.open) refreshHistory();
   }
 
-  document.querySelector('#open-history').addEventListener('click', () => {
+  function openHistory() {
     window.tickViews.open(historyDialog);
     refreshHistory();
-  });
+  }
+  $('#rules-history').addEventListener('click', openHistory);
+  $('#open-history').addEventListener('click', openHistory);
   async function acceptActivation() {
     const key = await invoke('take_record_activation');
     if (!key) return;

@@ -4,13 +4,18 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const [mode, application, savedProfile] = process.argv.slice(2)
-if (!['simulated', 'visual', 'live'].includes(mode) || !application?.toLowerCase().endsWith('.exe')) {
-  console.error('用法：node scripts/desktop-acceptance.mjs <simulated|visual|live> <Windows 调试安装版 .exe> [测试目录]')
+if (!['simulated', 'visual', 'trend', 'trend-check', 'live'].includes(mode) || !application?.toLowerCase().endsWith('.exe')) {
+  console.error('用法：node scripts/desktop-acceptance.mjs <simulated|visual|trend|trend-check|live> <Windows 调试安装版 .exe> [测试目录]')
   process.exit(2)
 }
 
 const executable = resolve(application)
 await access(executable)
+if (mode === 'trend-check') {
+  const {checkTrends} = await import('./desktop/trend-check.mjs')
+  await checkTrends(executable, savedProfile)
+  process.exit(0)
+}
 
 const profile = savedProfile ? resolve(savedProfile) : await mkdtemp(join(tmpdir(), 'crypto-coin-tool-qa-'))
 const marker = join(profile, 'acceptance-mode')

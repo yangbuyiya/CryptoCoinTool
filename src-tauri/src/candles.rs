@@ -15,7 +15,7 @@ pub struct Candle {
     pub volume: f64,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HourlyHistory {
     pub symbol: String,

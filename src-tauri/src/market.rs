@@ -20,6 +20,61 @@ const REST: &str = "https://data-api.binance.vision/api/v3";
 const STREAM: &str = "wss://data-stream.binance.vision/stream?streams=";
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(5);
 pub const MAX_QUOTE_AGE_MS: u64 = 60_000;
+#[cfg(debug_assertions)]
+const HOUR_MS: u64 = 3_600_000;
+#[cfg(debug_assertions)]
+const DEMO_BARS: u64 = 800;
+// 固定相对形态（源自 scripts/fixtures/trend-samples.mjs 的做空样本）：绝对漂移加固定摆动，
+// 纪元锚定在首个调用时刻往前 980 小时——按上游引擎该相位起连续约 20 个收盘均为做空，
+// 缩放到 100 附近，让演示趋势页在整个验收会话中给出稳定的做空方案。
+#[cfg(debug_assertions)]
+const DEMO_SCALE: f64 = 0.504_034;
+#[cfg(debug_assertions)]
+const DEMO_EPOCH_OFFSET: u64 = 980;
+
+#[cfg(debug_assertions)]
+fn demo_value(k: u64) -> f64 {
+    let k = k as f64;
+    (140.0 + k * 0.06 + 4.0 * ((k + 10.0) / 7.0).sin() + 1.5 * ((k + 10.0) / 17.0).cos())
+        * DEMO_SCALE
+}
+
+#[cfg(debug_assertions)]
+fn demo_history(
+    symbol: &str,
+    after: Option<u64>,
+    now: u64,
+    epoch: u64,
+) -> crate::candles::HourlyHistory {
+    use crate::candles::{Candle, HourlyHistory};
+    let end = now / HOUR_MS * HOUR_MS;
+    let start = after
+        .filter(|at| *at <= end && *at % HOUR_MS == 0)
+        .unwrap_or(0)
+        .max(end.saturating_sub(HOUR_MS * DEMO_BARS));
+    let candles = (start..end)
+        .step_by(HOUR_MS as usize)
+        .map(|at| {
+            let k = (at - epoch) / HOUR_MS;
+            let open = demo_value(k - 1);
+            let close = demo_value(k);
+            Candle {
+                time: at / 1000,
+                open,
+                close,
+                high: open.max(close) + 0.7 * DEMO_SCALE,
+                low: open.min(close) - 0.6 * DEMO_SCALE,
+                volume: (20 + k % 13) as f64,
+            }
+        })
+        .collect();
+    HourlyHistory {
+        symbol: symbol.into(),
+        server_time_ms: now,
+        closed_at_ms: end,
+        candles,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,6 +120,12 @@ pub struct Market {
     connection: Mutex<Connection>,
     quotes: Mutex<HashMap<String, Quote>>,
     demo: bool,
+    #[cfg(debug_assertions)]
+    trend_outage: AtomicBool,
+    #[cfg(debug_assertions)]
+    trend_epoch: std::sync::OnceLock<u64>,
+    #[cfg(debug_assertions)]
+    trend_clock_offset: std::sync::atomic::AtomicI64,
 }
 
 impl Market {
@@ -79,6 +140,12 @@ impl Market {
             connection: Mutex::new(Connection::Connecting),
             quotes: Mutex::new(HashMap::new()),
             demo,
+            #[cfg(debug_assertions)]
+            trend_outage: AtomicBool::new(false),
+            #[cfg(debug_assertions)]
+            trend_epoch: std::sync::OnceLock::new(),
+            #[cfg(debug_assertions)]
+            trend_clock_offset: Default::default(),
         })
     }
 
@@ -96,7 +163,36 @@ impl Market {
         {
             return Err("请先将交易对加入自选".into());
         }
+        #[cfg(debug_assertions)]
+        if self.demo {
+            if self.trend_outage.load(Ordering::Relaxed) {
+                return Err("模拟小时 K 线断流".into());
+            }
+            let epoch = *self
+                .trend_epoch
+                .get_or_init(|| (now_ms() / HOUR_MS) * HOUR_MS - DEMO_EPOCH_OFFSET * HOUR_MS);
+            let clock =
+                now_ms().saturating_add_signed(self.trend_clock_offset.load(Ordering::Relaxed));
+            return Ok(demo_history(symbol, after_close_ms, clock, epoch));
+        }
         crate::candles::fetch(&self.http, REST, symbol, after_close_ms).await
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn set_demo_trend_feed(&self, outage: bool, clock_ms: Option<u64>) -> Result<(), String> {
+        if !self.demo {
+            return Err("仅模拟行情支持调整测试数据源".into());
+        }
+        if let Some(clock) = clock_ms {
+            let now = now_ms();
+            if now.abs_diff(clock) > HOUR_MS * 48 {
+                return Err("测试时钟需在当前时间前后两天内".into());
+            }
+            self.trend_clock_offset
+                .store(clock as i64 - now as i64, Ordering::Relaxed);
+        }
+        self.trend_outage.store(outage, Ordering::Relaxed);
+        Ok(())
     }
 
     pub fn is_demo(&self) -> bool {
@@ -443,6 +539,71 @@ fn decode_stream(frame: &str) -> Option<Quote> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn demo_history_is_deterministic_incremental_and_contiguous() {
+        let base = 500 * 24 * HOUR_MS;
+        let epoch = base + 11 * HOUR_MS - DEMO_EPOCH_OFFSET * HOUR_MS;
+        let now = base + 11 * HOUR_MS + 37 * 60_000;
+        let end = base + 11 * HOUR_MS;
+        let full = demo_history("ETHUSDT", None, now, epoch);
+        assert_eq!(full.server_time_ms, now);
+        assert_eq!(full.closed_at_ms, end);
+        assert_eq!(full.candles.len(), DEMO_BARS as usize);
+        let first = full.candles.first().unwrap();
+        assert_eq!(first.time * 1000, end - HOUR_MS * DEMO_BARS);
+        for window in full.candles.windows(2) {
+            assert_eq!(window[1].time - window[0].time, HOUR_MS / 1000);
+            assert_eq!(window[1].open, window[0].close);
+        }
+        let last = full.candles.last().unwrap();
+        assert_eq!(last.time * 1000 + HOUR_MS, end);
+        assert!(last.low > 0.0 && last.low <= last.open.min(last.close));
+        assert!(last.high >= last.open.max(last.close));
+        // 同一时刻重复读取结果一致；增量读取只返回新收盘，且与前一批收盘价衔接。
+        let again = demo_history("ETHUSDT", None, now, epoch);
+        assert_eq!(full.candles, again.candles);
+        let next = demo_history("ETHUSDT", Some(end), base + 12 * HOUR_MS + 60_000, epoch);
+        assert_eq!(next.closed_at_ms, base + 12 * HOUR_MS);
+        assert_eq!(next.candles.len(), 1);
+        assert_eq!(next.candles[0].open, last.close);
+        // 无效或晚于当前收盘的增量参数与真实接口一样被忽略。
+        let ignored = demo_history(
+            "ETHUSDT",
+            Some(end + 2 * HOUR_MS),
+            base + 12 * HOUR_MS + 60_000,
+            epoch,
+        );
+        assert_eq!(ignored.candles.len(), DEMO_BARS as usize);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn demo_trend_outage_fails_hourly_history_until_cleared() {
+        let market = Market::new(true).unwrap();
+        market.set_pairs(&crate::watchlist::demo_catalog()[..1]);
+        let now = now_ms();
+        let end = now / HOUR_MS * HOUR_MS;
+        assert!(tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(async { market.hourly_history("BTCUSDT", None).await })
+            .is_ok());
+        market.set_demo_trend_feed(true, None).unwrap();
+        assert_eq!(
+            tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(async { market.hourly_history("BTCUSDT", None).await })
+                .unwrap_err(),
+            "模拟小时 K 线断流"
+        );
+        market.set_demo_trend_feed(false, None).unwrap();
+        let recovered = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(async { market.hourly_history("BTCUSDT", None).await })
+            .unwrap();
+        assert_eq!(recovered.closed_at_ms, end);
+    }
 
     #[test]
     fn rest_and_websocket_frames_have_matching_prices_and_change() {

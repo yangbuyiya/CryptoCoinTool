@@ -157,6 +157,16 @@ fn demo_quote(
     handle_quote(&app, &market, &quote, recovered)
 }
 
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn demo_trend_feed(
+    market: tauri::State<'_, Arc<Market>>,
+    outage: bool,
+    clock_ms: Option<u64>,
+) -> Result<(), String> {
+    market.set_demo_trend_feed(outage, clock_ms)
+}
+
 #[tauri::command]
 fn demo_window_state(
     market: tauri::State<'_, Arc<Market>>,
@@ -346,6 +356,8 @@ fn main() {
             quote_snapshot,
             retry_quotes,
             demo_quote,
+            #[cfg(debug_assertions)]
+            demo_trend_feed,
             demo_window_state,
             list_rules,
             edit_rule,

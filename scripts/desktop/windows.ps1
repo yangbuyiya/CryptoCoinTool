@@ -1,0 +1,69 @@
+param(
+    [ValidateSet('monitors','notifications','action','usage')] [string]$Mode,
+    [string]$Identity,
+    [string]$Argument
+)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+if ($Mode -eq 'monitors') {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MonitorDpi {
+    [DllImport("shcore.dll")] public static extern int SetProcessDpiAwareness(int awareness);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(System.Drawing.Point point, uint flags);
+    [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+}
+'@ -ReferencedAssemblies System.Drawing
+    [MonitorDpi]::SetProcessDpiAwareness(2) | Out-Null
+    $items = foreach ($screen in [Windows.Forms.Screen]::AllScreens) {
+        $area = $screen.WorkingArea
+        $point = [Drawing.Point]::new($area.Left + 48,$area.Top + 48)
+        $monitor = [MonitorDpi]::MonitorFromPoint($point,2)
+        [uint32]$x = 0
+        [uint32]$y = 0
+        if ([MonitorDpi]::GetDpiForMonitor($monitor,0,[ref]$x,[ref]$y) -ne 0) { throw 'Cannot read monitor DPI' }
+        [pscustomobject]@{scale = $x / 96; position = @($point.X,$point.Y)}
+    }
+    ConvertTo-Json -InputObject @($items) -Compress
+    return
+}
+if ($Mode -eq 'usage') {
+    $ids = @([int]$Argument)
+    $processes = Get-CimInstance Win32_Process
+    do {
+        $descendants = @($processes | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object ProcessId)
+        $ids += $descendants
+    } while ($descendants.Count -gt 0)
+    $samples = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $_.IDProcess -in $ids })
+    [pscustomobject]@{
+        count = $samples.Count
+        cpu = ($samples | Measure-Object PercentProcessorTime -Sum).Sum
+        privateBytes = ($samples | Measure-Object WorkingSetPrivate -Sum).Sum
+        ticks = [DateTime]::UtcNow.Ticks
+    } | ConvertTo-Json -Compress
+    return
+}
+$toast = [Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]
+$items = foreach ($item in $toast::History.GetHistory($Identity)) {
+    if (!$item -or !$item.Content) { continue }
+    $xml = [xml]$item.Content.GetXml()
+    [pscustomobject]@{
+        launch = $xml.toast.launch
+        title = $xml.toast.visual.binding.text[0]
+        body = $xml.toast.visual.binding.text[1]
+        action = $xml.toast.actions.action.arguments
+        caption = $xml.toast.actions.action.content
+    }
+}
+if ($Mode -eq 'notifications') {
+    ConvertTo-Json -InputObject @($items) -Compress
+} else {
+    $link = @($items | Where-Object { $_.action -ceq $Argument -and $_.launch -ceq $Argument })
+    if ($link.Count -ne 1 -or $Argument -cnotmatch ('^' + [Regex]::Escape($Identity) + '://record/\d+/\d+$')) {
+        throw 'No matching action on the installed notification'
+    }
+    & (Join-Path $PSScriptRoot "click-notification.ps1") -Identity $Identity -Title $link[0].title -Caption $link[0].caption
+}

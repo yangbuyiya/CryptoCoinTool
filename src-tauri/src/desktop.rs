@@ -94,8 +94,9 @@ fn xml_text(value: &str) -> String {
 pub fn record_heading(
     kind: crypto_coin_tool::store::RuleKind,
     comparison: crypto_coin_tool::store::Comparison,
+    origin: Option<crypto_coin_tool::store::Origin>,
 ) -> String {
-    use crypto_coin_tool::store::{Comparison, RuleKind};
+    use crypto_coin_tool::store::{Comparison, Level, RuleKind, Side};
     let name = match kind {
         RuleKind::Buy => "买入价",
         RuleKind::TakeProfit => "止盈价",
@@ -105,7 +106,20 @@ pub fn record_heading(
         Comparison::AtOrBelow => "≤",
         Comparison::AtOrAbove => "≥",
     };
-    format!("{name} {sign}")
+    if let Some(plan) = origin {
+        let side = match plan.side {
+            Side::Long => "做多",
+            Side::Short => "做空",
+        };
+        let tier = match plan.level {
+            Level::Stop => "止损",
+            Level::Tp1 => "第一止盈",
+            Level::Tp2 => "第二止盈",
+        };
+        format!("{side}{tier} {sign}")
+    } else {
+        format!("{name} {sign}")
+    }
 }
 
 pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Result<(), String> {
@@ -126,7 +140,7 @@ pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Res
     }
     let id = &app.config().identifier;
     let uri = format!("{id}://record/{}/{}", record.rule_id, record.time_ms);
-    let direction = record_heading(record.kind, record.comparison);
+    let direction = record_heading(record.kind, record.comparison, record.origin);
     let title = xml_text(&format!(
         "{} {direction} {} 已触发",
         record.pair.base,
@@ -156,7 +170,11 @@ pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Res
         {
             return Ok(false);
         }
-        notifier.Show(&ToastNotification::CreateToastNotification(&doc)?)?;
+        let toast = ToastNotification::CreateToastNotification(&doc)?;
+        // Distinct identities keep two tiers from the same quote independently actionable.
+        toast.SetGroup(&HSTRING::from(format!("{:x}", record.rule_id)))?;
+        toast.SetTag(&HSTRING::from(format!("{:x}", record.time_ms)))?;
+        notifier.Show(&toast)?;
         Ok(true)
     };
     match show() {
@@ -173,23 +191,59 @@ mod tests {
 
     #[test]
     fn headings_show_the_recorded_comparison_for_each_kind() {
-        assert_eq!(record_heading(RuleKind::Buy, Comparison::AtOrBelow), "买入价 ≤");
         assert_eq!(
-            record_heading(RuleKind::TakeProfit, Comparison::AtOrAbove),
+            record_heading(RuleKind::Buy, Comparison::AtOrBelow, None),
+            "买入价 ≤"
+        );
+        assert_eq!(
+            record_heading(RuleKind::TakeProfit, Comparison::AtOrAbove, None),
             "止盈价 ≥"
         );
         // 做空方案的止盈按 ≤ 触发，止损按 ≥ 触发。
         assert_eq!(
-            record_heading(RuleKind::TakeProfit, Comparison::AtOrBelow),
+            record_heading(RuleKind::TakeProfit, Comparison::AtOrBelow, None),
             "止盈价 ≤"
         );
         assert_eq!(
-            record_heading(RuleKind::StopLoss, Comparison::AtOrAbove),
+            record_heading(RuleKind::StopLoss, Comparison::AtOrAbove, None),
             "止损价 ≥"
         );
         assert_eq!(
-            record_heading(RuleKind::StopLoss, Comparison::AtOrBelow),
+            record_heading(RuleKind::StopLoss, Comparison::AtOrBelow, None),
             "止损价 ≤"
         );
+    }
+
+    #[test]
+    fn native_titles_identify_both_short_targets_and_stop() {
+        use crypto_coin_tool::store::{Interval, Level, Origin, Side};
+        for (level, kind, cmp, expected) in [
+            (
+                Level::Tp1,
+                RuleKind::TakeProfit,
+                Comparison::AtOrBelow,
+                "做空第一止盈 ≤",
+            ),
+            (
+                Level::Tp2,
+                RuleKind::TakeProfit,
+                Comparison::AtOrBelow,
+                "做空第二止盈 ≤",
+            ),
+            (
+                Level::Stop,
+                RuleKind::StopLoss,
+                Comparison::AtOrAbove,
+                "做空止损 ≥",
+            ),
+        ] {
+            let origin = Origin {
+                level,
+                side: Side::Short,
+                interval: Interval::Hour,
+                closed_at_ms: 3_600_000,
+            };
+            assert_eq!(record_heading(kind, cmp, Some(origin)), expected);
+        }
     }
 }
