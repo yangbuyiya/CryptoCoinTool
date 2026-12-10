@@ -4,6 +4,8 @@ use tauri::{AppHandle, Manager, Runtime, State, Url};
 use tauri_plugin_updater::{Config, Error, Update, UpdaterExt};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+const RELEASES_PAGE: windows::core::PCWSTR =
+    windows::core::w!("https://github.com/yangbuyiya/Crypto-Coin-Tool/releases");
 
 pub struct Updates {
     config: Config,
@@ -122,6 +124,28 @@ pub fn update_status(app: AppHandle, updates: State<'_, Updates>) -> Status {
         enabled: updates.enabled(),
         phase: updates.phase(),
     }
+}
+
+#[tauri::command]
+pub fn open_update_releases() -> Result<(), String> {
+    use windows::{
+        core::{w, PCWSTR},
+        Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+    };
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            RELEASES_PAGE,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize <= 32 {
+        return Err("无法在浏览器中打开发行页".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]

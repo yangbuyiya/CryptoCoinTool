@@ -340,6 +340,7 @@ fn main() {
             alert_history,
             updates::update_status,
             updates::check_updates,
+            updates::open_update_releases,
             desktop::take_record_activation,
             widget_window::window_settings,
             widget_window::set_window_settings,

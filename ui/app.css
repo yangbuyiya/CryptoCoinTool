@@ -54,7 +54,7 @@ h2 { flex: 1; font-size: 13px; }
 .icon-button:hover { color: white; background: #363b49; }
 .icon-button::before { content: ""; width: 19px; height: 16px; background: currentColor; mask: url("icons/titlebar.svg") var(--icon-x, 0px) center / 76px 16px no-repeat; }
 #open-alerts { --icon-x: -19px; }
-#open-settings { --icon-x: -38px; }
+#open-settings { --icon-x: -38px; position: relative; }
 #minimize-window { --icon-x: -57px; }
 .icon-button[aria-pressed="true"] { color: var(--link); }
 #quote-scroll, .view-body { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
@@ -190,6 +190,10 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .segments button[aria-pressed="true"] { color: white; background: var(--blue); }
 .prefs .settings-actions { margin: 0; }
 .settings-actions button { min-height: 20px; padding: 0; border: 0; background: transparent; color: var(--link); font-size: 10px; }
+#updates { margin-top: 6px; border-top: 1px solid var(--edge); }
+#update-status:empty { display: none; }
+#update-notes { max-height: 6em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#open-settings[data-update]::after { content: ''; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
 
 .detail-head { flex: none; display: flex; align-items: center; gap: 12px; height: 39px; padding: 0 11px; background: var(--raised); user-select: none; }
 .detail-head h2 { font-size: 13px; }
