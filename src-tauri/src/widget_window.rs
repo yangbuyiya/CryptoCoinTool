@@ -173,21 +173,27 @@ pub fn control_window(window: WebviewWindow, action: WindowAction) -> Result<(),
 }
 
 pub fn exit_app(app: &tauri::AppHandle) {
+    if let Err(error) = save_before_exit(app) {
+        eprintln!("无法保存窗口位置：{error}");
+    }
+    app.exit(0);
+}
+
+pub fn save_before_exit(app: &tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         let saved = *window.state::<Panels>().0.lock().unwrap();
         if let Some(home) = saved {
             let logical = home.size.to_logical::<u32>(home.scale);
             let store = app.state::<Mutex<Store>>();
-            let _ = store.lock().unwrap().edit(|c| {
+            return store.lock().unwrap().edit(|c| {
                 c.window.position = Some([home.position.x, home.position.y]);
                 c.window.size = Some([logical.width, logical.height]);
                 Ok(())
             });
-        } else {
-            save_current_position(&window);
         }
+        return persist_current_position(&window);
     }
-    app.exit(0);
+    Ok(())
 }
 
 pub fn setup(app: &App) -> tauri::Result<()> {
@@ -261,18 +267,24 @@ pub fn setup(app: &App) -> tauri::Result<()> {
 }
 
 fn save_current_position(window: &WebviewWindow) {
+    if let Err(error) = persist_current_position(window) {
+        eprintln!("无法保存窗口位置：{error}");
+    }
+}
+
+fn persist_current_position(window: &WebviewWindow) -> Result<(), String> {
     if window.state::<Panels>().0.lock().unwrap().is_some() || window.is_minimized().unwrap_or(true)
     {
-        return;
+        return Ok(());
     }
     let Ok(position) = window.outer_position() else {
-        return;
+        return Ok(());
     };
     if position.x <= -30_000 || position.y <= -30_000 {
-        return;
+        return Ok(());
     }
     let (Ok(client), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
-        return;
+        return Ok(());
     };
     let logical = client.to_logical::<u32>(scale);
     let state = window.state::<Mutex<Store>>();
@@ -281,9 +293,7 @@ fn save_current_position(window: &WebviewWindow) {
         config.window.size = Some([logical.width, logical.height]);
         Ok(())
     });
-    if let Err(error) = result {
-        eprintln!("无法保存窗口位置：{error}");
-    }
+    result
 }
 
 fn contains_point(point: [i32; 2], origin: [i32; 2], size: [u32; 2]) -> bool {

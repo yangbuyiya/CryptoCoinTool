@@ -341,6 +341,7 @@ fn main() {
             updates::update_status,
             updates::check_updates,
             updates::download_update,
+            updates::install_update,
             updates::open_update_releases,
             desktop::take_record_activation,
             widget_window::window_settings,

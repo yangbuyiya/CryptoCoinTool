@@ -80,7 +80,15 @@
         </div>
         <div class="settings-actions">
           <button type="button" id="download-update" hidden>下载更新</button>
+          <button type="button" id="install-update" hidden>安装并重启</button>
           <button type="button" id="update-releases">打开发布页</button>
+        </div>
+        <div id="confirm-update" hidden>
+          <p>安装期间行情和到价提醒将短暂停止。刻度 TICK 会在安装完成后重新打开。</p>
+          <div class="settings-actions">
+            <button type="button" id="update-later">稍后安装</button>
+            <button type="button" id="update-now">确认安装并重启</button>
+          </div>
         </div>
         <p id="update-error" class="error" role="alert"></p>
       </section>

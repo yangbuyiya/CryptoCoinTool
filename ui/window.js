@@ -7,6 +7,7 @@
   const error = document.querySelector('#window-error');
   let committed;
   let pending = Promise.resolve();
+  window.tickWindowSettingsSaved = () => pending;
 
   function applyOpacity() {
     document.documentElement.style.setProperty('--widget-opacity', Number(opacity.value) / 100);

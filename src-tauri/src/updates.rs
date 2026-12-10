@@ -25,6 +25,7 @@ enum Stage {
     Available(Box<Update>, Option<&'static str>),
     Downloading(Release, Progress),
     Ready(Box<Update>, Vec<u8>),
+    Installing(Release),
     CheckFailed,
 }
 
@@ -58,6 +59,10 @@ enum Phase {
         #[serde(flatten)]
         release: Release,
         received: usize,
+    },
+    Installing {
+        #[serde(flatten)]
+        release: Release,
     },
     CheckFailed,
 }
@@ -124,6 +129,9 @@ impl Updates {
             Stage::Ready(update, bytes) => Phase::Ready {
                 release: Release::from(update.as_ref()),
                 received: bytes.len(),
+            },
+            Stage::Installing(release) => Phase::Installing {
+                release: release.clone(),
             },
         }
     }
@@ -203,7 +211,7 @@ pub async fn check_updates(app: AppHandle, silent: bool) -> Status {
         let started = updates.enabled()
             && !matches!(
                 *stage,
-                Stage::Checking | Stage::Downloading(..) | Stage::Ready(..)
+                Stage::Checking | Stage::Downloading(..) | Stage::Ready(..) | Stage::Installing(..)
             );
         if started {
             *stage = Stage::Checking;
@@ -285,6 +293,36 @@ pub async fn download_update(app: AppHandle) -> Result<Status, String> {
         }
     };
     Ok(update_status(app.clone(), updates))
+}
+
+#[tauri::command(async)]
+pub fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    let updates = app.state::<Updates>();
+    let (candidate, bytes) = {
+        let mut stage = updates.stage.lock().unwrap();
+        let Stage::Ready(candidate, _) = &*stage else {
+            return Err("请先下载更新并通过签名验证".into());
+        };
+        if candidate.version != version {
+            return Err("待安装版本已变化，请重新确认".into());
+        }
+        let installing = Stage::Installing(Release::from(candidate.as_ref()));
+        let Stage::Ready(candidate, bytes) = std::mem::replace(&mut *stage, installing) else {
+            unreachable!();
+        };
+        (candidate, bytes)
+    };
+    let result = crate::widget_window::save_before_exit(&app)
+        .map_err(|error| format!("无法保存窗口设置：{error}"))
+        .and_then(|_| {
+            candidate.install(&bytes).map_err(|error| {
+                eprintln!("无法安装版本更新：{error}");
+                "无法启动 Windows 更新安装程序。请重试或打开发布页。".to_string()
+            })
+        });
+    // On Windows a successful installation handoff exits the current process.
+    *updates.stage.lock().unwrap() = Stage::Ready(candidate, bytes);
+    result
 }
 
 #[cfg(test)]
