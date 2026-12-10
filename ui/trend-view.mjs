@@ -1,0 +1,77 @@
+const direction = { long: '偏多', short: '偏空', neutral: '方向待明' };
+const relation = { aligned: '同向', countertrend: '反向', mixed: '方向未一致', unavailable: '依据不足' };
+const reasons = {
+  'bias-long': '小时结构偏多', 'bias-short': '小时结构偏空', balanced: '多空结构均衡',
+  'confluence-aligned': '较大周期同向', 'confluence-opposed': '较大周期反向，方向待确认',
+  'structure-insufficient': '结构价位不足，采用波动参考', 'history-insufficient': '可用历史不足',
+  'direction-unavailable': '方向所需的历史不足',
+};
+const source = { 'confirmed-center': '已确认中枢', 'confirmed-stroke': '已确认笔', 'confirmed-fractal': '已确认分型', 'atr-reference': '波动估算' };
+const triggers = { 'close-above':'收盘站上', 'close-below':'收盘跌破',
+  'touch-then-close-above':'触及后收盘站上', 'touch-then-close-below':'触及后收盘跌破' };
+const decimal = new Intl.NumberFormat('en-US', {useGrouping:false, maximumSignificantDigits:10});
+export const priceText = price => decimal.format(price);
+const utc = ms => new Date(ms).toISOString().slice(0,16).replace('T',' ') + ' UTC';
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function line(label, text) {
+  const row = element('div', null, 'trend-level');
+  row.append(element('span', label), element('strong', text));
+  return row;
+}
+function level(label, value) {
+  return line(label + ' · ' + source[value.source], priceText(value.price));
+}
+function plan(side) {
+  const box = element('div', null, 'trend-plan');
+  box.append(line('入场区间', priceText(side.zoneLow) + ' – ' + priceText(side.zoneHigh)),
+    line(triggers[side.triggerRule], priceText(side.triggerPrice)),
+    line('止损', priceText(side.invalidationPrice)),
+    ...side.targets.map((t,i) => level(i === 0 ? '第一止盈' : '第二止盈', t)));
+  return box;
+}
+export function renderTrend(container, {result, state, message}, retry) {
+  container.replaceChildren();
+  if (state !== 'ready') {
+    const note = element('div', null, 'trend-status');
+    note.setAttribute('role', 'status');
+    note.append(element('span', message || (state === 'loading' ? '正在读取已收盘 K 线…' : '行情暂不可用')));
+    if (state === 'failed' || state === 'stale') {
+      const button = element('button', '重试', 'text-button'); button.onclick = retry; note.append(button);
+    }
+    container.append(note);
+  }
+  if (!result) return;
+  const {forecast:f, count, higherCloseMs, closedAtMs} = result;
+  const insufficient = f.status !== 'ready' || count < 35;
+  const heading = element('div', null, 'trend-heading');
+  const title = element('h3', '1 小时 · ' + (insufficient ? '数据不足' : direction[f.direction]));
+  if (!insufficient) title.dataset.side = f.direction;
+  heading.append(title, element('small', 'Binance 现货 · USDT'));
+  container.append(heading, element('time', '收盘 ' + utc(closedAtMs), 'trend-time'));
+  const higher = f.timeframeAssessment;
+  const higherLabel = higher?.higherDirection ? direction[higher.higherDirection] + ' · ' + relation[higher.status] : higherCloseMs ? '方向依据不足' : '数据不足';
+  container.append(element('p', '4 小时 · ' + higherLabel + (higherCloseMs ? '　' + utc(higherCloseMs) : ''), 'trend-context'),
+    element('p', f.reasonCodes.map(r => reasons[r] || r).join(' · '), 'trend-reasons'));
+  if (insufficient) {
+    container.append(element('p', '已收盘 ' + count + ' 根小时 K 线，等待更多历史。', 'muted')); return;
+  }
+  if (f.direction === 'neutral') {
+    const box = element('div', null, 'trend-plan');
+    for (const [name,value] of [['参考支撑', f.support], ['参考阻力', f.resistance]]) if (value) box.append(level(name, value));
+    container.append(box); return;
+  }
+  const other = f.direction === 'long' ? 'short' : 'long';
+  const names = {long:'做多',short:'做空'};
+  container.append(element('h3', names[f.direction] + '主方案'), plan(f[f.direction]));
+  if (f[other]?.status === 'ready') {
+    const details = element('details');
+    details.append(element('summary', names[other] + '备选方案'), plan(f[other]));
+    container.append(details);
+  }
+}

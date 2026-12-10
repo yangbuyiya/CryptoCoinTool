@@ -252,3 +252,22 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .history-body .editor-actions { padding: 0; margin-top: 8px; }
 
 .records [aria-current="true"] { box-shadow: inset 3px 0 var(--blue); background: #252f46; }
+
+.detail-tabs { display:flex; gap:13px; padding:0 12px; border-bottom:1px solid var(--line); }
+.detail-tabs button { border:0; border-radius:0; background:transparent; color:var(--muted); padding:4px 2px; }
+.detail-tabs [aria-pressed="true"] { color:var(--link); box-shadow:inset 0 -2px var(--blue); }
+#trend-content { padding:9px 12px; }
+.trend-heading,.trend-status,.trend-level { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#trend-content h3 { font-size:12px; margin:4px 0; }
+.trend-heading small,.trend-time,.trend-reasons { color:var(--muted); font-size:10px; }
+.trend-heading [data-side="long"] { color:var(--up); }
+.trend-heading [data-side="short"] { color:var(--down); }
+.trend-context { margin-top:5px; }
+.trend-reasons { margin-bottom:7px; }
+.trend-plan { padding:3px 9px; border-radius:4px; background:var(--raised); }
+.trend-level { min-height:25px; border-bottom:1px solid var(--line); }
+.trend-level:last-child { border-bottom:0; }
+.trend-level span,.trend-context { font-size:11px; }
+.trend-level strong { margin-left:auto; text-align:right; font:600 12px var(--mono); overflow-wrap:anywhere; }
+#trend-content summary { padding:8px 0; cursor:pointer; color:var(--link); }
+.trend-status { color:var(--amber); margin-bottom:5px; }

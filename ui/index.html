@@ -98,14 +98,19 @@
 
   <dialog data-panel="rules" id="rule-dialog" aria-labelledby="rule-heading">
     <header class="detail-head" data-tauri-drag-region><button class="text-button" data-close>‹ 返回行情</button><h2 id="rule-heading">到价提醒</h2><button class="close-view" data-close aria-label="关闭提醒">×</button></header>
+    <div class="detail-tabs" role="group" aria-label="单币详情">
+      <button id="rules-tab" aria-pressed="true" aria-controls="rules-content">到价提醒</button>
+      <button id="trend-tab" aria-pressed="false" aria-controls="trend-content">趋势分析</button>
+    </div>
     <div class="price-strip"><div><span>现价</span><strong id="rule-price">—</strong><span>USDT</span><span id="rule-change" class="quote-notice"></span></div><small id="rule-fresh"></small></div>
-    <div class="view-body rules-body">
+    <div class="view-body rules-body" id="rules-content">
       <p id="rule-error" class="error" role="alert"></p>
       <div id="rules"></div><p id="rule-empty" class="muted">这个币种还没有提醒。</p>
       <button id="new-rule" class="outline-action">＋ 添加买入价 / 止盈价档位</button>
       <div class="rules-links"><label>切换币种 <select id="rule-pair"></select></label><button id="rules-history" class="text-button">触发记录</button></div>
       <small class="panel-note">每档每次启用后只触发一次；触发时发出 Windows 通知并写入记录。</small>
     </div>
+    <section id="trend-content" aria-label="趋势分析" class="view-body" hidden></section>
   </dialog>
   <dialog data-panel="editor" id="editor-dialog" aria-labelledby="editor-heading">
     <header class="detail-head" data-tauri-drag-region><h2 id="editor-heading"></h2><button class="close-view" data-close aria-label="关闭编辑">×</button></header>

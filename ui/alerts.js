@@ -11,6 +11,28 @@
   const when = ms => new Date(ms).toLocaleString('sv-SE', { hour12: false }).slice(5,16);
   let pair, quote, editing, kind, confirmation, enabling, busy = false, revision = 0;
 
+  let tab = 'rules', trendPage;
+  const wantsTrend = () => tab === 'trend' && dialog.open && dialog.hasAttribute('data-active');
+  async function syncTrend() {
+    if (!wantsTrend()) { trendPage?.hide(); return; }
+    const selected = pair;
+    try {
+      trendPage = await import('./trend-page.mjs');
+      if (wantsTrend() && pair === selected) trendPage.open(selected);
+    } catch (failure) { if (wantsTrend()) $('#trend-content').textContent = String(failure); }
+  }
+  function selectTab(next) {
+    tab = next;
+    const trend = tab === 'trend';
+    $('#rule-heading').textContent = pair.base + ' / ' + pair.quote;
+    $('#rules-content').hidden = trend; $('.price-strip').hidden = trend; $('#trend-content').hidden = !trend;
+    $('#rules-tab').setAttribute('aria-pressed', String(!trend)); $('#trend-tab').setAttribute('aria-pressed', String(trend));
+    syncTrend();
+  }
+  $('#rules-tab').onclick = () => selectTab('rules');
+  $('#trend-tab').onclick = () => selectTab('trend');
+  window.addEventListener('tick-panel-change', syncTrend);
+
   function button(label, fn) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'text-button'; b.textContent = label; b.addEventListener('click', fn);
@@ -110,7 +132,7 @@
   }
   async function showPair(selected) {
     pair = selected; error.textContent = '';
-    $('#rule-heading').textContent = pair.base + ' / ' + pair.quote + ' · 到价提醒';
+    selectTab('rules');
     window.tickViews.open(dialog);
     const [pairs, rows] = await Promise.all([invoke('list_watchlist'),invoke('quote_snapshot')]);
     if (pair !== selected) return;

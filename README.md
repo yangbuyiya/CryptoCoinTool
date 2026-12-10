@@ -46,6 +46,8 @@
 
 以上界面预览使用示例行情。[默认小窗实机截图](docs/screenshots/tick-default.png) · [紧凑小窗实机截图](docs/screenshots/tick-compact.png)
 
+[阅读带图的项目介绍](docs/project-introduction.md)
+
 ## 性能实测
 
 刻度 TICK 使用 Rust 和 Tauri 2，界面由 Windows WebView2 渲染。
@@ -68,6 +70,10 @@
 
 已安装 `0.1.0` 的用户先手动覆盖安装一次，后续可在「窗口设置 → 版本更新」下载更高版本。
 
+## 致谢
+
+感谢 LINUX DO 社区为开发者提供分享项目、交流经验的空间。[LINUX DO 社区](https://linux.do/)
+
 ## 本地开发
 
 在 Windows 安装 Rust、Node.js 和 Tauri 构建依赖。[Tauri 构建环境](https://v2.tauri.app/start/prerequisites/)
@@ -86,3 +92,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_
 ```
 
 第一条运行离线回归，第二条使用 Binance 公共行情检查现货目录、实时订阅及断流后的快照回退。
+
+## 单币趋势
+
+点击自选币种行或顶栏铃铛，在同一窗口切换到「趋势分析」。页面显示 Binance 已收盘的 1 小时判断、同源 4 小时背景及 UTC 收盘时间。方向待明时显示支撑和阻力，点「返回行情」回到原尺寸。

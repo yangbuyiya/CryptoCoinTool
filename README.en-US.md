@@ -46,6 +46,8 @@
 
 The previews above use sample prices. [Default widget on Windows](docs/screenshots/tick-default.png) · [Compact widget on Windows](docs/screenshots/tick-compact.png)
 
+[Read the illustrated project introduction (Chinese)](docs/project-introduction.md)
+
 ## Performance
 
 TICK uses Rust and Tauri 2. Windows WebView2 renders the interface.
@@ -68,6 +70,10 @@ Startup and quote times are ranges from three runs each. CPU and memory were sam
 
 If you are using `0.1.0`, install a newer release over it once. You can then download later versions from **Window settings → Version updates**.
 
+## Acknowledgments
+
+Thanks to LINUX DO for giving developers a place to share their projects and learn from each other. [LINUX DO community](https://linux.do/)
+
 ## Development
 
 Install Rust, Node.js, and the Tauri prerequisites on Windows. [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
@@ -86,3 +92,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_
 ```
 
 The second command uses Binance's public market data to check pair discovery, live subscriptions, and snapshot fallback.
+
+## Spot trend
+
+Click a watchlist row or the bell, then select the trend tab. It displays closed Binance hourly bars, the four-hour context from the same feed, and UTC close times. A neutral reading shows support and resistance. Returning to quotes restores the original window size.

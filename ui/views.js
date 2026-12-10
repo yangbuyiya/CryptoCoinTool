@@ -5,6 +5,7 @@
   function reveal() {
     const active = stack.at(-1)?.dialog;
     for (const dialog of document.querySelectorAll('dialog')) dialog.toggleAttribute('data-active', dialog === active);
+    window.dispatchEvent(new Event('tick-panel-change'));
     const panel = active?.dataset.panel || 'quotes';
     resize = resize.then(() => window.__TAURI__.core.invoke('set_panel', { panel })).catch(failure => {
       const output = active?.querySelector('.error') ?? document.querySelector('#watchlist-error');
