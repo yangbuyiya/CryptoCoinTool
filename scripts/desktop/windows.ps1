@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('monitors','notifications','action','usage')] [string]$Mode,
+    [ValidateSet('monitors','notifications','action','usage','minimized')] [string]$Mode,
     [string]$Identity,
     [string]$Argument
 )
@@ -28,6 +28,33 @@ public static class MonitorDpi {
         [pscustomobject]@{scale = $x / 96; position = @($point.X,$point.Y)}
     }
     ConvertTo-Json -InputObject @($items) -Compress
+    return
+}
+if ($Mode -in @('minimized','usage') -and [int]$Argument -le 0) { throw 'A desktop process ID is required' }
+if ($Mode -eq 'minimized') {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TickWindowState {
+    private delegate bool Visit(IntPtr window, IntPtr arg);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(Visit visit, IntPtr arg);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    public static bool IsMinimized(uint process) {
+        // MainWindowHandle may refer to the single-instance helper instead of the widget.
+        bool found = false;
+        EnumWindows(delegate(IntPtr window, IntPtr arg) {
+            uint pid;
+            GetWindowThreadProcessId(window, out pid);
+            found = pid == process && IsWindowVisible(window) && IsIconic(window);
+            return !found;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+'@
+    [TickWindowState]::IsMinimized([uint32]$Argument) | ConvertTo-Json -Compress
     return
 }
 if ($Mode -eq 'usage') {

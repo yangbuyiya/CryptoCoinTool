@@ -94,3 +94,15 @@ test('draft keeps one decimal text for display and save', () => {
   assert.equal(alertDraft('ETHUSDT', 'short', 'tp2', 98, 3_600_000).comparison, 'atOrBelow');
   assert.equal(alertDraft('ETHUSDT', 'short', 'stop', 104, 3_600_000).comparison, 'atOrAbove');
 });
+
+test('a usable hourly tail remains visible when complete four-hour parents are insufficient', () => {
+  const {result, closedAtMs} = analyze('gap', [0.06, 48, 0]);
+  assert.equal(result.forecast.status, 'ready');
+  assert.equal(result.higherCount, 0);
+  const container = node('section');
+  renderTrend(container, {state:'ready', result:{...result, gapBeforeMs:closedAtMs - 48 * 3_600_000}}, () => {});
+  const labels = walk(container).map(n => n.textContent);
+  assert.ok(labels.some(t => t.startsWith('1 小时 · ') && !t.includes('数据不足')));
+  assert.ok(labels.includes('4 小时 · 数据不足'));
+  assert.ok(labels.some(t => t.includes('连续的 48 根')));
+});

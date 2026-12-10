@@ -255,6 +255,7 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
     tauri::async_runtime::spawn(async move {
         let mut previous_title = String::new();
         let mut previous_visible_rows = None;
+        let mut previous_minimized = None;
         loop {
             let rows = read_rows(&app.state::<Mutex<Store>>(), &app.state::<Arc<Market>>());
             let title = quotes::summary(&rows, desktop::APP_TITLE);
@@ -269,7 +270,13 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
                 break;
             };
             taskbar_preview::update(&window, &rows);
-            if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true) {
+            let minimized = window.is_minimized().unwrap_or(true);
+            if previous_minimized != Some(minimized)
+                && window.emit("trend-minimized", minimized).is_ok()
+            {
+                previous_minimized = Some(minimized);
+            }
+            if !minimized && window.is_visible().unwrap_or(false) {
                 if previous_visible_rows.as_ref() != Some(&rows)
                     && window.emit("quotes", &rows).is_ok()
                 {

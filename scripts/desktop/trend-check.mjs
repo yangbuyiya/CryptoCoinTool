@@ -10,7 +10,8 @@ import { until, withDesktop } from './session.mjs';
 const helper = fileURLToPath(new URL('./windows.ps1', import.meta.url));
 export function windows(mode, identity='', argument='') {
   const output = execFileSync('powershell.exe', ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
-    '-File',helper,mode,identity,argument], {encoding:'utf8',windowsHide:true});
+    '-File',helper,'-Mode',mode,...(identity?['-Identity',identity]:[]),...(argument?['-Argument',argument]:[])],
+  {encoding:'utf8',windowsHide:true});
   return output.trim() ? JSON.parse(output) : null;
 }
 const HOUR = 3_600_000;
@@ -57,6 +58,8 @@ async function checkMonitor(exe, identity, monitor) {
     const ready = await until(async()=> (await app.invoke('quote_snapshot')).find(r=>r.symbol==='ETHUSDT' && r.price==='100.00'), 'ETH 初始价 100');
     assert.equal(ready.stale,false);
     assert.equal(await app.evaluate('devicePixelRatio'),monitor.scale);
+    const bounds = () => app.evaluate('[screenX,screenY,innerWidth,innerHeight]');
+    const originalBounds = await bounds();
     await app.startCounts();
     assert.deepEqual(await app.counts(),{requests:0,calculations:0});
     await app.click('[data-symbol="ETHUSDT"] .quote-row');
@@ -79,12 +82,16 @@ async function checkMonitor(exe, identity, monitor) {
     for (const [level,target] of [['tp1',98],['tp2',95],['stop',104]]) await saveLevel(app,level,target);
     assert.equal(await readFile(join(profile,'settings.v1.bak'),'utf8'),snapshot);
     assert.equal((await saved()).version,2);
+    await until(()=>app.evaluate('innerWidth===420 && innerHeight===388'),'编辑器关闭后恢复趋势详情');
+    // Coverage snapshots reset their counters. Start the hidden interval at minimize.
+    await app.counts();
     await app.invoke('demo_trend_feed',{outage:true});
     await app.invoke('control_window',{action:'minimize'});
     await until(async()=> (await app.invoke('demo_window_state'))[0], '原生窗口最小化');
     assert.ok(Date.now()-beforeClose<margin,'应在模拟收盘前最小化');
     await until(async()=> (await app.invoke('demo_window_state'))[1].includes('65,100.00'), '首项 BTC 更新');
     await delay(Math.max(1000,margin+900-(Date.now()-beforeClose)));
+    assert.equal((await app.invoke('demo_window_state'))[0],true);
     await quote(app,95);
     const records=(await app.invoke('alert_history')).filter(r=>r.pair.base==='ETH');
     assert.equal(records.length,2);
@@ -158,7 +165,8 @@ async function checkMonitor(exe, identity, monitor) {
     assert.ok((await text(app,'#history')).includes(title[fired.origin.level]+' ≤ '+fired.target));
     await app.click('#close-history');
     await app.click('#rule-dialog [data-close]');
-    await until(()=>app.evaluate('innerWidth==='+JSON.parse(snapshot).window.size[0]),'恢复小窗尺寸');
+    await until(async () => (await bounds()).every((value,i) => value === originalBounds[i]),'恢复小窗位置与尺寸');
+    evidence.restoredBounds = originalBounds;
   });
   const beforeRestart = await saved();
   await withDesktop(exe, profile, env, async app=>{

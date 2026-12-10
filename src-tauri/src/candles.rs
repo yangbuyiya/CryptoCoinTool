@@ -22,6 +22,8 @@ pub struct HourlyHistory {
     pub server_time_ms: u64,
     pub closed_at_ms: u64, // exclusive end of the last closed interval
     pub candles: Vec<Candle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap_before_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -51,8 +53,8 @@ pub(crate) async fn fetch(
         .filter(|at| *at <= end && *at % HOUR == 0)
         .unwrap_or(0)
         .max(end.saturating_sub(HOUR * LIMIT));
-    let candles = if start >= end {
-        Vec::new()
+    let (candles, mut gap_before_ms) = if start >= end {
+        (Vec::new(), None)
     } else {
         let rows = client
             .get(format!("{rest}/klines"))
@@ -73,11 +75,15 @@ pub(crate) async fn fetch(
             .map_err(network)?;
         normalize(&rows, start, end)?
     };
+    if after.is_some() && candles.first().is_some_and(|b| b.time * 1000 > start) {
+        gap_before_ms = candles.first().map(|b| b.time * 1000);
+    }
     Ok(HourlyHistory {
         symbol: symbol.into(),
         server_time_ms: clock.server_time,
         closed_at_ms: end,
         candles,
+        gap_before_ms,
     })
 }
 
@@ -85,7 +91,11 @@ fn network(error: reqwest::Error) -> String {
     format!("无法读取 Binance 小时 K 线：{error}")
 }
 
-fn normalize(rows: &[Vec<Value>], start: u64, end: u64) -> Result<Vec<Candle>, String> {
+fn normalize(
+    rows: &[Vec<Value>],
+    start: u64,
+    end: u64,
+) -> Result<(Vec<Candle>, Option<u64>), String> {
     let invalid = "小时 K 线格式或价格无效";
     let mut bars = BTreeMap::new();
     for row in rows {
@@ -126,15 +136,22 @@ fn normalize(rows: &[Vec<Value>], start: u64, end: u64) -> Result<Vec<Candle>, S
             bars.insert(at, bar);
         }
     }
-    let bars: Vec<_> = bars.into_values().collect();
-    if bars
-        .windows(2)
-        .any(|w| w[1].time - w[0].time != HOUR / 1000)
-        || bars.last().is_some_and(|bar| bar.time * 1000 + HOUR != end)
-    {
-        return Err("小时 K 线存在缺口或最新收盘尚未发布，请重试".into());
+    let mut bars: Vec<_> = bars.into_values().collect();
+    if bars.last().is_some_and(|bar| bar.time * 1000 + HOUR != end) {
+        return Err("最新收盘尚未发布，请重试".into());
     }
-    Ok(bars)
+    // Price structure cannot span a missing hour. The contiguous tail can still
+    // support an hourly reading even when there are too few complete 4h parents.
+    let gap = bars
+        .windows(2)
+        .rposition(|w| w[1].time - w[0].time != HOUR / 1000);
+    if let Some(index) = gap {
+        let tail = bars.split_off(index + 1);
+        let start = tail[0].time * 1000;
+        Ok((tail, Some(start)))
+    } else {
+        Ok((bars, None))
+    }
 }
 
 #[cfg(test)]
@@ -156,7 +173,8 @@ mod tests {
     fn sorts_closed_hours_and_deduplicates_a_short_listing() {
         let now = 11 * HOUR + 37 * 60_000;
         let end = now / HOUR * HOUR;
-        let bars = normalize(&[row(10), row(9), row(11), row(10)], 0, end).unwrap();
+        let (bars, gap) = normalize(&[row(10), row(9), row(11), row(10)], 0, end).unwrap();
+        assert_eq!(gap, None);
         assert_eq!(
             bars.iter().map(|b| b.time).collect::<Vec<_>>(),
             [9 * 3600, 10 * 3600]
@@ -164,8 +182,12 @@ mod tests {
         assert_eq!(bars.last().unwrap().time * 1000 + HOUR, 11 * HOUR);
     }
     #[test]
-    fn rejects_gaps_conflicts_stale_tails_and_bad_numbers() {
-        assert!(normalize(&[row(8), row(10)], 0, 11 * HOUR).is_err());
+    fn keeps_a_contiguous_tail_and_rejects_conflicts_stale_tails_and_bad_numbers() {
+        let mut rows: Vec<_> = (1..200).map(row).collect();
+        rows.extend((202..250).map(row));
+        let (tail, gap) = normalize(&rows, 0, 250 * HOUR).unwrap();
+        assert_eq!(gap, Some(202 * HOUR));
+        assert_eq!(tail.len(), 48);
         assert!(normalize(&[row(9)], 0, 11 * HOUR).is_err());
         let mut other = row(10);
         other[4] = Value::from("10");

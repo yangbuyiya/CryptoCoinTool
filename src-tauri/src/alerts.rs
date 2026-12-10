@@ -708,7 +708,13 @@ mod tests {
         };
         // 方案建议做多止损 3,000；保存时报价 3,050 未达标，直接进入监测。
         submissions
-            .submit(&mut store, stop("3000", 3_600_000), None, |_| quote(3050), 1000)
+            .submit(
+                &mut store,
+                stop("3000", 3_600_000),
+                None,
+                |_| quote(3050),
+                1000,
+            )
             .unwrap();
         assert_eq!(store.config().rules.len(), 1);
         // 报价 2,980 触发一次，判定依据是保存时的 3,000 而非重算后的建议价。
@@ -720,7 +726,13 @@ mod tests {
         assert_eq!(records[0].comparison, Comparison::AtOrBelow);
         // 趋势重算给出 2,980：打开或刷新趋势页不写规则，再次点「设提醒」并保存才新增一档。
         submissions
-            .submit(&mut store, stop("2980", 7_200_000), None, |_| quote(3000), 1002)
+            .submit(
+                &mut store,
+                stop("2980", 7_200_000),
+                None,
+                |_| quote(3000),
+                1002,
+            )
             .unwrap();
         assert_eq!(store.config().rules.len(), 2);
         assert_eq!(store.config().rules[0].target, Decimal::from(3000));
@@ -798,12 +810,20 @@ mod tests {
         let (tp, stop) = (&config.history[0], &config.history[1]);
         assert_eq!(
             (tp.kind, tp.comparison, tp.target),
-            (RuleKind::TakeProfit, Comparison::AtOrBelow, Decimal::from(98))
+            (
+                RuleKind::TakeProfit,
+                Comparison::AtOrBelow,
+                Decimal::from(98)
+            )
         );
         assert_eq!(tp.origin.unwrap().level, Level::Tp1);
         assert_eq!(
             (stop.kind, stop.comparison, stop.target),
-            (RuleKind::StopLoss, Comparison::AtOrAbove, Decimal::from(104))
+            (
+                RuleKind::StopLoss,
+                Comparison::AtOrAbove,
+                Decimal::from(104)
+            )
         );
         assert_eq!(stop.origin.unwrap().level, Level::Stop);
         assert_eq!(config.rules.len(), 1);

@@ -82,9 +82,13 @@ export function renderTrend(container, {result, state, message}, retry, askAlert
   heading.append(title, element('small', 'Binance 现货 · USDT'));
   container.append(heading, element('time', '收盘 ' + utc(closedAtMs), 'trend-time'));
   const higher = f.timeframeAssessment;
-  const higherLabel = higher?.higherDirection ? direction[higher.higherDirection] + ' · ' + relation[higher.status] : higherCloseMs ? '方向依据不足' : '数据不足';
+  const background = higher?.higherDirection || result.higherDirection;
+  const higherLabel = background ? direction[background] + ' · ' + relation[higher?.status || 'unavailable'] : higherCloseMs ? '方向依据不足' : '数据不足';
   container.append(element('p', '4 小时 · ' + higherLabel + (higherCloseMs ? '　' + utc(higherCloseMs) : ''), 'trend-context'),
     element('p', f.reasonCodes.map(r => reasons[r] || r).join(' · '), 'trend-reasons'));
+  if (result.gapBeforeMs) {
+    container.append(element('p', '小时历史有缺口，仅使用 ' + utc(result.gapBeforeMs) + ' 起连续的 ' + count + ' 根。', 'trend-reasons'));
+  }
   if (insufficient) {
     container.append(element('p', '已收盘 ' + count + ' 根小时 K 线，等待更多历史。', 'muted')); return;
   }

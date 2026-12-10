@@ -31,6 +31,11 @@
   function selectTab(next) {
     tab = next;
     const trend = tab === 'trend';
+    const panel = $('#trend-content');
+    if (trend && panel.dataset.symbol !== pair.symbol) {
+      panel.dataset.symbol = pair.symbol;
+      panel.textContent = '正在读取已收盘 K 线…';
+    }
     $('#rule-heading').textContent = pair.base + ' / ' + pair.quote;
     $('#rules-content').hidden = trend; $('.price-strip').hidden = trend; $('#trend-content').hidden = !trend;
     $('#rules-tab').setAttribute('aria-pressed', String(!trend)); $('#trend-tab').setAttribute('aria-pressed', String(trend));

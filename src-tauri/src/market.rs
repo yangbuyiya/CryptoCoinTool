@@ -73,6 +73,7 @@ fn demo_history(
         server_time_ms: now,
         closed_at_ms: end,
         candles,
+        gap_before_ms: None,
     }
 }
 

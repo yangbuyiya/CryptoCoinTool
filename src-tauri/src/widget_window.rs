@@ -164,7 +164,11 @@ pub enum WindowAction {
 #[tauri::command]
 pub fn control_window(window: WebviewWindow, action: WindowAction) -> Result<(), String> {
     match action {
-        WindowAction::Minimize => window.minimize().map_err(|error| error.to_string()),
+        WindowAction::Minimize => {
+            window.minimize().map_err(|error| error.to_string())?;
+            let _ = window.emit("trend-minimized", true);
+            Ok(())
+        }
         WindowAction::Exit => {
             exit_app(window.app_handle());
             Ok(())
