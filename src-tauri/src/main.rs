@@ -16,6 +16,7 @@ use tokio::sync::Notify;
 mod acceptance;
 mod desktop;
 mod taskbar_preview;
+mod updates;
 mod widget_window;
 
 #[tauri::command]
@@ -275,7 +276,9 @@ fn main() {
             desktop::queue_activation(app, args);
             desktop::restore_window(app)
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            app.manage(updates::Updates::new(app.handle())?);
             #[cfg(debug_assertions)]
             let acceptance = std::env::var_os("CRYPTO_COIN_TOOL_ACCEPTANCE").is_some();
             #[cfg(debug_assertions)]
@@ -335,6 +338,8 @@ fn main() {
             edit_rule,
             preview_rule,
             alert_history,
+            updates::update_status,
+            updates::check_updates,
             desktop::take_record_activation,
             widget_window::window_settings,
             widget_window::set_window_settings,
