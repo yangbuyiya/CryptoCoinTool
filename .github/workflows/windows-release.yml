@@ -83,6 +83,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $committedNotes = Join-Path 'release-notes' "${env:RELEASE_TAG}.md"
+          if (Test-Path -LiteralPath $committedNotes -PathType Leaf) {
+            Copy-Item -LiteralPath $committedNotes -Destination 'release-notes.md'
+            exit 0
+          }
           $notes = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$env:RELEASE_TAG" --jq '.body'
           if ($LASTEXITCODE -ne 0) { throw 'Release notes could not be generated.' }
           $notes | Set-Content -Encoding utf8 release-notes.md

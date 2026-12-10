@@ -25,11 +25,15 @@ NSIS 安装程序输出到 `src-tauri/target/release/bundle/nsis/`。系统通�
 
 ## 发布 Windows 更新
 
+在干净的 `main` 分支运行 `npm run release`。脚本默认将版本从 `0.1.1` 升到 `0.1.2`，同步 npm、Cargo、Tauri 的版本与锁文件，根据上一个标签后的提交生成 `release-notes/v0.1.2.md`，再一次推送发版提交和标签。GitHub Actions 会读取该说明，签名打包并发布到 Releases。
+
+运行 `npm run release -- --dry-run` 可预览新版本和发布说明。需要增加次版本或主版本时，分别运行 `npm run release -- minor` 或 `npm run release -- major`。如果提交和标签已经生成但推送失败，修复网络后再次运行 `npm run release` 会续推该版本。
+
 在 GitHub 的 **Actions → Windows Build and Release** 手动运行，留空 `release_tag` 可下载 `tick-windows-x64-test` 中的 NSIS 测试包。若标签构建在公开前失败，可从默认分支手动传入现有 `release_tag`，用标签对应的应用源码继续发布。
 
 在项目仓库配置 GitHub Actions 变量 `TICK_UPDATER_PUBLIC_KEY`，值为 Tauri signer 生成的公钥。将配对私钥存入 Secret `TAURI_SIGNING_PRIVATE_KEY`。密钥有密码时同时配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。保管现有私钥，使已经安装的版本可以验证后续更新。
 
-同步更新 Tauri、Cargo、npm 配置及锁文件的版本，再推送对应 `v主版本.次版本.修订号` 标签。工作流生成 Windows x64 NSIS 安装包、签名和 `latest.json`，核对草稿资产后发布。维护者也可在本地注入相同的三个环境变量并运行 `node scripts/build-windows-release.mjs v0.1.1 <发布说明文件>` 产出发布附件。
+工作流生成 Windows x64 NSIS 安装包、签名和 `latest.json`，核对草稿资产后发布。维护者也可在本地注入签名环境变量并运行 `node scripts/build-windows-release.mjs v0.1.2 release-notes/v0.1.2.md` 产出发布附件。
 
 有自己的 HTTPS 镜像时，可配置 `TICK_UPDATER_MIRROR_ORIGIN`（只填源站地址）。构建会为该镜像生成同一份签名的安装包和单独的清单，GitHub Actions 将它们保存为 `tick-windows-mirror` 附件。将附件按目录发布到镜像，先上传 `Crypto-Coin-Tool/releases/<标签>/` 的安装包和签名，确认可下载后再更新 `Crypto-Coin-Tool/releases/latest/latest.json`。客户端优先查镜像，GitHub Releases 提供备用下载。
 
