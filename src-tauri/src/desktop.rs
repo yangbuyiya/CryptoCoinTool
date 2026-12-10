@@ -112,6 +112,7 @@ pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Res
     let direction = match record.kind {
         RuleKind::Buy => "买入价 ≤",
         RuleKind::TakeProfit => "止盈价 ≥",
+        RuleKind::StopLoss => "止损价 ≤",
     };
     let title = xml_text(&format!(
         "{} {direction} {} 已触发",

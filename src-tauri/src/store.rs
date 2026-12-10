@@ -1,8 +1,12 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
-const SCHEMA_VERSION: u32 = 1;
+const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -24,6 +28,53 @@ pub struct Pair {
 pub enum RuleKind {
     Buy,
     TakeProfit,
+    StopLoss,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Comparison {
+    AtOrBelow,
+    AtOrAbove,
+}
+
+impl RuleKind {
+    pub fn default_comparison(self) -> Comparison {
+        match self {
+            Self::Buy | Self::StopLoss => Comparison::AtOrBelow,
+            Self::TakeProfit => Comparison::AtOrAbove,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Side {
+    Long,
+    Short,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Level {
+    Stop,
+    Tp1,
+    Tp2,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum Interval {
+    #[serde(rename = "1h")]
+    Hour,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Origin {
+    pub side: Side,
+    pub interval: Interval,
+    pub closed_at_ms: u64,
+    pub level: Level,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -40,6 +91,9 @@ pub struct Rule {
     pub id: u64,
     pub pair: Pair,
     pub kind: RuleKind,
+    pub comparison: Comparison,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
     pub target: Decimal,
     pub status: RuleStatus,
 }
@@ -50,6 +104,9 @@ pub struct Trigger {
     pub rule_id: u64,
     pub pair: Pair,
     pub kind: RuleKind,
+    pub comparison: Comparison,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
     pub target: Decimal,
     pub price: Decimal,
     pub time_ms: u64,
@@ -113,25 +170,55 @@ impl Default for Config {
 pub struct Store {
     path: PathBuf,
     config: Config,
+    legacy: Option<Vec<u8>>,
 }
 
 impl Store {
     pub fn open(path: PathBuf) -> io::Result<Self> {
-        let config = match fs::read(&path) {
+        let (config, legacy) = match fs::read(&path) {
             Ok(bytes) => {
-                let config: Config = serde_json::from_slice(&bytes)?;
-                if config.version != SCHEMA_VERSION {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "不支持的配置版本",
-                    ));
-                }
-                config
+                let mut json: serde_json::Value = serde_json::from_slice(&bytes)?;
+                let legacy = match json.get("version").and_then(|v| v.as_u64()) {
+                    Some(1) => {
+                        for key in ["rules", "history"] {
+                            let entries = json[key]
+                                .as_array_mut()
+                                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, key))?;
+                            for entry in entries {
+                                let comparison = match entry["kind"].as_str() {
+                                    Some("buy") => Comparison::AtOrBelow,
+                                    Some("takeProfit") => Comparison::AtOrAbove,
+                                    _ => {
+                                        return Err(io::Error::new(
+                                            io::ErrorKind::InvalidData,
+                                            "旧规则类型无效",
+                                        ))
+                                    }
+                                };
+                                entry["comparison"] = serde_json::to_value(comparison)?;
+                            }
+                        }
+                        json["version"] = SCHEMA_VERSION.into();
+                        Some(bytes)
+                    }
+                    Some(2) => None,
+                    _ => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "不支持的配置版本",
+                        ))
+                    }
+                };
+                (serde_json::from_value(json)?, legacy)
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Config::default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (Config::default(), None),
             Err(error) => return Err(error),
         };
-        Ok(Self { path, config })
+        Ok(Self {
+            path,
+            config,
+            legacy,
+        })
     }
 
     pub fn config(&self) -> &Config {
@@ -148,6 +235,7 @@ impl Store {
             self.save(&pending)
                 .map_err(|error| format!("无法保存本地配置：{error}"))?;
             self.config = pending;
+            self.legacy = None;
         }
         Ok(result)
     }
@@ -161,8 +249,35 @@ impl Store {
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer(temp.as_file_mut(), config)?;
         temp.as_file().sync_all()?;
+        if let Some(bytes) = &self.legacy {
+            self.backup_legacy(parent, bytes)?;
+        }
         temp.persist(&self.path).map_err(|failure| failure.error)?;
         Ok(())
+    }
+    fn backup_legacy(&self, parent: &Path, bytes: &[u8]) -> io::Result<()> {
+        let mut copy = tempfile::NamedTempFile::new_in(parent)?;
+        copy.write_all(bytes)?;
+        copy.as_file().sync_all()?;
+        for index in 0u64.. {
+            let extension = if index == 0 {
+                "v1.bak".into()
+            } else {
+                format!("v1.{index}.bak")
+            };
+            let path = self.path.with_extension(extension);
+            match copy.persist_noclobber(&path) {
+                Ok(_) => return Ok(()),
+                Err(err) if err.error.kind() == io::ErrorKind::AlreadyExists => {
+                    if fs::read(path)? == bytes {
+                        return Ok(());
+                    }
+                    copy = err.file;
+                }
+                Err(err) => return Err(err.error),
+            }
+        }
+        unreachable!()
     }
 }
 
@@ -191,6 +306,8 @@ mod tests {
                     id: 1,
                     pair: pair("BTC"),
                     kind: RuleKind::Buy,
+                    comparison: Comparison::AtOrBelow,
+                    origin: None,
                     target: Decimal::new(65_000, 0),
                     status: RuleStatus::Triggered,
                 });
@@ -199,6 +316,8 @@ mod tests {
                     rule_id: 1,
                     pair: pair("BTC"),
                     kind: RuleKind::Buy,
+                    comparison: Comparison::AtOrBelow,
+                    origin: None,
                     target: Decimal::new(65_000, 0),
                     price: Decimal::new(64_900, 0),
                     time_ms: 100,
@@ -241,5 +360,55 @@ mod tests {
         fs::write(&file, "{invalid").unwrap();
         assert!(Store::open(file.clone()).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "{invalid");
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn backs_up_exact_v1_only_on_successful_edit_and_preserves_ids_history_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let btc = json!({"exchange":"binance","symbol":"BTCUSDT","base":"BTC","quote":"USDT"});
+        let eth = json!({"exchange":"binance","symbol":"ETHUSDT","base":"ETH","quote":"USDT"});
+        let old = json!({"version":1,"watchlist":[eth,btc],"rules":[
+            {"id":4,"pair":btc,"kind":"buy","target":"0.000000125","status":"paused"},
+            {"id":7,"pair":eth,"kind":"takeProfit","target":"3140.50","status":"triggered"}],
+            "history":[{"ruleId":7,"pair":eth,"kind":"takeProfit","target":"3140.50","price":"3141.12","timeMs":120,"recovered":true,"delivery":"sent"}],
+            "nextRuleId":19,"window":{"opacity":72,"alwaysOnTop":true}});
+        let original = serde_json::to_vec_pretty(&old).unwrap();
+        fs::write(&path, &original).unwrap();
+        let mut store = Store::open(path.clone()).unwrap();
+        let migrated = store.config().clone();
+        assert_eq!(migrated.rules[0].comparison, Comparison::AtOrBelow);
+        assert_eq!(migrated.rules[1].comparison, Comparison::AtOrAbove);
+        assert_eq!(migrated.history[0].comparison, Comparison::AtOrAbove);
+        assert_eq!(migrated.history[0].delivery, Some(Delivery::Sent));
+        assert_eq!(migrated.rules[0].target.to_string(), "0.000000125");
+        assert_eq!(migrated.watchlist[0].base, "ETH");
+        assert_eq!((migrated.rules[1].id, migrated.next_rule_id), (7, 19));
+        assert_eq!(migrated.rules[1].status, RuleStatus::Triggered);
+        let backup = path.with_extension("v1.bak");
+        fs::create_dir(&backup).unwrap();
+        assert!(store
+            .edit(|c| {
+                c.window.opacity = 80;
+                Ok(())
+            })
+            .is_err());
+        assert_eq!(store.config(), &migrated);
+        assert_eq!(fs::read(&path).unwrap(), original);
+        fs::remove_dir(&backup).unwrap();
+        store
+            .edit(|c| {
+                c.window.opacity = 80;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(fs::read(&backup).unwrap(), original);
+        assert_eq!(Store::open(backup).unwrap().config(), &migrated);
+        assert_eq!(Store::open(path).unwrap().config(), store.config());
     }
 }

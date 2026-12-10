@@ -16,7 +16,7 @@ pub fn parse_target(text: &str) -> Result<Decimal, String> {
 pub fn matches(kind: RuleKind, target: Decimal, quote: &Quote, now: u64) -> bool {
     quote.fresh_at(now)
         && match kind {
-            RuleKind::Buy => quote.price <= target,
+            RuleKind::Buy | RuleKind::StopLoss => quote.price <= target,
             RuleKind::TakeProfit => quote.price >= target,
         }
 }
@@ -148,6 +148,8 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
                 id,
                 pair,
                 kind,
+                comparison: kind.default_comparison(),
+                origin: None,
                 target,
                 status: RuleStatus::Enabled,
             });
@@ -156,6 +158,7 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
         Edit::Update { id, kind, target } => {
             let rule = find_rule(config, id)?;
             rule.kind = kind;
+            rule.comparison = kind.default_comparison();
             rule.target = parse_target(&target)?;
             return Ok(Some(id));
         }
@@ -217,6 +220,8 @@ pub fn record_matches(
             rule_id: rule.id,
             pair: rule.pair.clone(),
             kind: rule.kind,
+            comparison: rule.comparison,
+            origin: rule.origin,
             target: rule.target,
             price: quote.price,
             time_ms: now,
