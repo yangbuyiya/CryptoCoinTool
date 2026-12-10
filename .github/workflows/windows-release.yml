@@ -2,6 +2,11 @@ name: Windows Build and Release
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing stable tag to resume publishing. Leave blank to build a test installer.
+        type: string
+        required: false
   push:
     tags: ['v*']
 
@@ -15,7 +20,7 @@ concurrency:
 jobs:
   package:
     name: Windows x64 test installer
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,12 +42,32 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && inputs.release_tag != '')
     permissions:
       contents: write
     runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Select tagged sources for a resumed release
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          if ($tag -cnotmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+            throw 'Enter an existing stable version tag, such as v0.1.1.'
+          }
+          $ref = "refs/tags/$tag"
+          git merge-base --is-ancestor "$ref^{commit}" $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'The tag must exist in the default branch history.' }
+          $path = Join-Path $PWD 'scripts/build-windows-release.mjs'
+          $releaseScript = [IO.File]::ReadAllBytes($path)
+          git checkout --detach $ref
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out tagged sources.' }
+          [IO.File]::WriteAllBytes($path, $releaseScript)
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -58,7 +83,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $notes = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$env:GITHUB_REF_NAME" --jq '.body'
+          $notes = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$env:RELEASE_TAG" --jq '.body'
           if ($LASTEXITCODE -ne 0) { throw 'Release notes could not be generated.' }
           $notes | Set-Content -Encoding utf8 release-notes.md
 
@@ -68,7 +93,7 @@ jobs:
           TICK_UPDATER_MIRROR_ORIGIN: ${{ vars.TICK_UPDATER_MIRROR_ORIGIN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: node scripts/build-windows-release.mjs $env:GITHUB_REF_NAME release-notes.md
+        run: node scripts/build-windows-release.mjs $env:RELEASE_TAG release-notes.md
 
       - name: Export optional mirror files
         if: vars.TICK_UPDATER_MIRROR_ORIGIN != ''
@@ -83,7 +108,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $tag = $env:GITHUB_REF_NAME
+          $tag = $env:RELEASE_TAG
           $manifest = Get-Content -Raw -LiteralPath dist/windows-release/latest.json | ConvertFrom-Json
           $platform = $manifest.platforms.'windows-x86_64'
           $installer = [Uri]::UnescapeDataString(($platform.url -split '/')[-1])

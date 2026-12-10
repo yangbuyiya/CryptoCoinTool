@@ -75,16 +75,23 @@ try {
   requireRelease(signedComment.includes(`version:${version}`) && signedComment.includes(`file:${installer}`),
     'Tauri must sign the exact version and installer that are being published.');
 
+  // Publish the same filename GitHub will expose for NSIS names with spaces.
+  const assetName = installer.replaceAll(' ', '.');
+  requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'Unsupported Windows release asset name.');
   const output = join(root, 'dist', 'windows-release');
   mkdirSync(output, { recursive: true });
-  for (const file of [installer, sigName]) copyFileSync(join(bundle, file), join(output, file));
+  const copyAssets = directory => {
+    copyFileSync(join(bundle, installer), join(directory, assetName));
+    copyFileSync(join(bundle, sigName), join(directory, assetName + '.sig'));
+  };
+  copyAssets(output);
   const manifest = {
     version,
     notes: notesFile ? readFileSync(resolve(root, notesFile), 'utf8').trim() : '',
     pub_date: new Date().toISOString(),
     platforms: {
       'windows-x86_64': {
-        url: `${releaseBase}/download/${tag}/${encodeURIComponent(installer)}`,
+        url: `${releaseBase}/download/${tag}/${assetName}`,
         signature,
       },
     },
@@ -97,9 +104,9 @@ try {
     const mirrorLatest = join(mirrorOut, 'latest');
     mkdirSync(mirrorVersion, { recursive: true });
     mkdirSync(mirrorLatest, { recursive: true });
-    for (const file of [installer, sigName]) copyFileSync(join(bundle, file), join(mirrorVersion, file));
+    copyAssets(mirrorVersion);
     const mirroredAsset = {
-      url: new URL(`${tag}/${encodeURIComponent(installer)}`, mirror).href,
+      url: new URL(`${tag}/${assetName}`, mirror).href,
       signature,
     };
     writeManifest(join(mirrorLatest, 'latest.json'), {
