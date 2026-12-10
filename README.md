@@ -25,6 +25,8 @@ NSIS 安装程序输出到 `src-tauri/target/release/bundle/nsis/`。系统通�
 
 ## 发布 Windows 更新
 
+在 GitHub 的 **Actions → Windows Build and Release** 手动运行，可从该次运行下载 `tick-windows-x64-test` 中的 NSIS 测试包。测试包可直接安装，应用内更新使用按标签发布的正式包。
+
 在项目仓库配置 GitHub Actions 变量 `TICK_UPDATER_PUBLIC_KEY`，值为 Tauri signer 生成的公钥。将配对私钥存入 Secret `TAURI_SIGNING_PRIVATE_KEY`。密钥有密码时同时配置 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。保管现有私钥，使已经安装的版本可以验证后续更新。
 
 同步更新 Tauri、Cargo、npm 配置及锁文件的版本，再推送对应 `v主版本.次版本.修订号` 标签。工作流生成 Windows x64 NSIS 安装包、签名和 `latest.json`，核对草稿资产后发布。维护者也可在本地注入相同的三个环境变量并运行 `node scripts/build-windows-release.mjs v0.1.1 <发布说明文件>` 产出发布附件。
