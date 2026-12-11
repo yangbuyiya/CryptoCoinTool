@@ -14,7 +14,11 @@ css.rel='stylesheet';css.href='chart.css';document.head.append(css);
 const $=id=>document.getElementById('chart-'+id);
 const status=panel.querySelector('[role=status]'), retry=$('retry');
 const plot=createPlot($('plot'),(tag,view)=>{
-  if(!visible() || !tag.action || view.state!=='ready')return;
+  if(!visible() || !tag.action || view.state!=='ready' || selected.symbol!==view.symbol)return;
+  if(snapshots.exchangeNow()>=view.entry.closedAtMs+3_600_000){
+    controller.retry();
+    return;
+  }
   const detail=alertDraft(view.symbol,tag.side,tag.id,tag.price,view.entry.closedAtMs);
   window.dispatchEvent(new CustomEvent('trend-set-alert',{detail}));
 });

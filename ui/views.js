@@ -35,6 +35,8 @@
     if (index < 0) return;
     const [{ opener }] = stack.splice(index, 1);
     reveal();
-    if (opener?.isConnected && (!stack.length || stack.at(-1).dialog.contains(opener))) opener.focus();
+    if (opener?.isConnected && (!stack.length || stack.at(-1).dialog.contains(opener))) {
+      opener.focus({preventScroll:true});
+    }
   }, true);
 })();
