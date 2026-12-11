@@ -226,13 +226,10 @@ pub fn set_display_prefs(
     store: State<'_, Mutex<Store>>,
     prefs: DisplayPrefs,
 ) -> Result<DisplayPrefs, String> {
-    store
-        .lock()
-        .unwrap()
-        .edit(|config| {
-            config.display = prefs.clone();
-            Ok(config.display.clone())
-        })
+    store.lock().unwrap().edit(|config| {
+        config.display = prefs.clone();
+        Ok(config.display.clone())
+    })
 }
 
 #[tauri::command]
@@ -378,7 +375,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         WindowEvent::Resized(_) => {
             if let Ok(minimized) = moved_window.is_minimized() {
                 if minimized {
-                    moved_window.state::<crate::chart_stream::ChartStream>().stop();
+                    moved_window
+                        .state::<crate::chart_stream::ChartStream>()
+                        .stop();
                 }
                 let _ = moved_window.emit("trend-minimized", minimized);
             }

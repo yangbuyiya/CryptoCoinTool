@@ -3,13 +3,14 @@ import {mkdtemp,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {withDesktop,until} from './session.mjs';
+import {windows} from './trend-check.mjs';
 
 
 const exe=resolve('src-tauri/target/debug/tick-chart-qa.exe');
 const profile=await mkdtemp(join(tmpdir(),'tick-chart-'));
 const settings=join(profile,'settings.json');
 const config={version:2,watchlist:['BTC','ETH','SHIB'].map(base=>({exchange:'binance',base,symbol:base+'USDT',quote:'USDT'})),
-  rules:[],history:[],nextRuleId:1,window:{size:[312,180],position:[100,100],opacity:100,alwaysOnTop:true}};
+  rules:[],history:[],nextRuleId:1,window:{size:[312,180],position:[100,100],opacity:100,alwaysOnTop:false}};
 await writeFile(settings,JSON.stringify(config));
 const env={CRYPTO_COIN_TOOL_DEMO:'1',CRYPTO_COIN_TOOL_TEST_CONFIG:settings};
 
@@ -40,16 +41,36 @@ await withDesktop(exe,profile,env,async app=>{
   await connected(false);await app.click('#chart-older');
   await until(async()=> (await measure()).buffer===1600,'重试');
   assert.equal((await measure()).right,failed.right);
-  for(let i=0;i<6;i++){
+  const stress=process.argv.includes('--stress');
+  const usage=()=>windows('usage','',String(app.pid));
+  let last;
+  const iterations=stress?60:6;
+  for(let i=0;i<iterations;i++){
     const prev=await measure();await pan(9000);
     await until(async()=> (await measure()).first<prev.first && await app.evaluate("document.querySelector('#chart-older').hidden"),'上一页');
     const info=await measure();
     assert.equal(info.buffer,2400);assert.ok(info.bars<=240 && info.nodes<1800);
-    console.log(info);
+    if(!stress || i===0 || (i+1)%20===0){
+      console.log(i+1,info);
+      if(stress){
+        const u=usage();
+        console.log({processes:u.count,privateMiB:+(u.privateBytes/1048576).toFixed(1),
+          cpuPct:last?+((u.cpu-last.cpu)*100/(u.ticks-last.ticks)).toFixed(2):null});
+        last=u;
+      }
+    }
   }
   assert.equal(await stop(),undefined);
   assert.match(await app.evaluate("document.querySelector('[data-turn]').dataset.turn"),/极值 .*已确认 .* UTC/);
   assert.deepEqual(await app.invoke('alert_history'),[]);
   await app.click('#chart-reset');
   assert.equal(await stop(),initial);assert.equal((await measure()).buffer,800);
+  if(stress)for(let i=0;i<10;i++){
+    await app.click('#rule-dialog [data-close]');
+    await until(()=>app.evaluate('innerWidth===312'),'恢复小窗');
+    assert.equal(await app.invoke('demo_chart_state',{restore:false}),null);
+    await app.click('[data-symbol=ETHUSDT] .quote-row');await app.click('#chart-tab');
+    await until(()=>app.evaluate("innerWidth===800 && !!document.querySelector('#chart-readout em')"),'重新打开');
+    assert.equal((await measure()).buffer,800);
+  }
 });
