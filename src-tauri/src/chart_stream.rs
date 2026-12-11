@@ -1,4 +1,5 @@
 //! The chart has a single cancellable stream. It never publishes a Quote.
+use crypto_coin_tool::interval::Interval;
 use crypto_coin_tool::market::{now_ms, Market};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
@@ -11,6 +12,7 @@ use tauri::{Emitter, Manager, WebviewWindow};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 
+#[cfg(test)]
 const HOUR: u64 = 3_600_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -26,18 +28,22 @@ struct Update {
     closed: bool,
 }
 
+#[cfg(test)]
 fn decode(frame: &str, symbol: &str, now: u64) -> Option<Update> {
+    decode_interval(frame, symbol, now, Interval::Hour)
+}
+fn decode_interval(frame: &str, symbol: &str, now: u64, interval: Interval) -> Option<Update> {
     let data: Value = serde_json::from_str(frame).ok()?;
     let k = data.get("k")?;
     let event_ms = data.get("E")?.as_u64()?;
     let start = k.get("t")?.as_u64()?;
-    let end = start.checked_add(HOUR)?;
+    let end = interval.shift(start, 1)?;
     let closed = k.get("x")?.as_bool()?;
     if data.get("e")? != "kline"
         || data.get("s")? != symbol
         || k.get("s")? != symbol
-        || k.get("i")? != "1h"
-        || start % HOUR != 0
+        || k.get("i")? != interval.name()
+        || interval.floor(start) != Some(start)
         || k.get("T")?.as_u64()? != end - 1
         || now.abs_diff(event_ms) > 60_000
         || event_ms < start
@@ -128,17 +134,17 @@ pub fn chart_subscription(
     window: WebviewWindow,
     session: u64,
     symbol: Option<String>,
-    interval: Option<String>,
+    interval: Option<Interval>,
 ) -> Result<(), String> {
     let stream = window.state::<ChartStream>();
     let Some(symbol) = symbol else {
         stream.cancel(session);
         return Ok(());
     };
-    if interval.as_deref() != Some("1h")
-        || !super::list_watchlist(window.state())
-            .iter()
-            .any(|p| p.symbol == symbol)
+    let interval = interval.ok_or("缺少 K 线周期")?;
+    if !super::list_watchlist(window.state())
+        .iter()
+        .any(|p| p.symbol == symbol)
     {
         return Err("仅支持自选交易对及已开放的 K 线周期".into());
     }
@@ -148,12 +154,12 @@ pub fn chart_subscription(
     let demo = window.state::<Arc<Market>>().is_demo();
     let mut current = stream.0.lock().unwrap();
     current.take();
-    let task = tauri::async_runtime::spawn(run(window.clone(), symbol, session, demo));
+    let task = tauri::async_runtime::spawn(run(window.clone(), symbol, session, demo, interval));
     *current = Some(Active { session, task });
     Ok(())
 }
 
-async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool) {
+async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool, interval: Interval) {
     let stream = window.state::<ChartStream>();
     if demo {
         let scale = if symbol == "SHIBUSDT" { 1e-7 } else { 1. };
@@ -162,17 +168,19 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool) {
             let now = window.state::<Arc<Market>>().demo_clock();
             #[cfg(not(debug_assertions))]
             let now = now_ms();
+            let start = interval.floor(now).unwrap();
+            let duration = interval.shift(start, 1).unwrap() - start;
             stream.publish(
                 &window,
                 session,
                 Some(&Update {
-                    time: now / HOUR * HOUR / 1000,
+                    time: start / 1000,
                     event_ms: now,
                     open: 100. * scale,
                     close: 100.1 * scale,
                     high: 100.3 * scale,
                     low: 99.7 * scale,
-                    volume: 30. * (now % HOUR) as f64 / HOUR as f64,
+                    volume: 30. * (now - start) as f64 / duration as f64,
                     closed: false,
                 }),
             );
@@ -180,8 +188,9 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool) {
         }
     }
     let url = format!(
-        "wss://data-stream.binance.vision/ws/{}@kline_1h",
-        symbol.to_ascii_lowercase()
+        "wss://data-stream.binance.vision/ws/{}@kline_{}",
+        symbol.to_ascii_lowercase(),
+        interval.name()
     );
     let mut previous = None;
     let mut backoff = 1;
@@ -196,8 +205,8 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool) {
             {
                 match message {
                     Message::Text(text) => {
-                        if let Some(bar) =
-                            decode(&text, &symbol, now_ms()).filter(|b| newer(previous.as_ref(), b))
+                        if let Some(bar) = decode_interval(&text, &symbol, now_ms(), interval)
+                            .filter(|b| newer(previous.as_ref(), b))
                         {
                             stream.publish(&window, session, Some(&bar));
                             previous = Some(bar);

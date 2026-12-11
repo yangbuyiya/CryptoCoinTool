@@ -128,7 +128,10 @@
     <section id="chart-content" aria-label="K 线看板" class="view-body" hidden>
       <div class="chart-tools">
         <strong id="chart-price">—</strong><span id="chart-change" class="quote-notice"></span>
-        <span id="chart-interval">1 小时</span>
+        <select id="chart-interval" aria-label="K 线周期">
+          <option value="15m">15 分钟</option><option value="1h" selected>1 小时</option>
+          <option value="4h">4 小时</option><option value="1d">日线</option>
+        </select>
         <span class="chart-clock">距收盘 <time id="chart-countdown"></time></span>
         <button id="chart-volume" aria-pressed="true">成交量</button>
         <button id="chart-macd" aria-pressed="true">MACD</button>

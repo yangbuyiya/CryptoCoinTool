@@ -1,3 +1,4 @@
+import {floorTime,shiftTime} from './interval.mjs';
 const HOUR = 3_600_000;
 const LIMIT = 800;
 
@@ -20,17 +21,17 @@ export function createSnapshotStore({fetchHistory, calculate, now = Date.now}) {
     if (!active()) return;
     const {serverTimeMs,closedAtMs,gapBeforeMs} = batch;
     if (batch.symbol !== symbol || !Number.isSafeInteger(closedAtMs) ||
-        !Number.isSafeInteger(serverTimeMs) || Math.floor(serverTimeMs / HOUR) * HOUR !== closedAtMs ||
+        !Number.isSafeInteger(serverTimeMs) || floorTime(serverTimeMs,interval) !== closedAtMs ||
         (previous && closedAtMs < previous.closedAtMs)) throw Error('交易对或收盘时刻不匹配');
     offset = serverTimeMs - now();
     if (previous && closedAtMs === previous.closedAtMs) return previous;
     const incremental = after !== undefined && !gapBeforeMs;
     const first = batch.candles[0]?.time * 1000;
-    if (incremental && first !== Math.max(after, closedAtMs - LIMIT * HOUR)) {
+    if (incremental && first !== Math.max(after, shiftTime(closedAtMs,interval,-LIMIT))) {
       throw Error('新收盘的 K 线尚不完整');
     }
     const candles = (incremental ? [...previous.candles, ...batch.candles] : batch.candles).slice(-LIMIT);
-    if (!candles.length || candles.some((c,i) => c.time * 1000 !== closedAtMs - (candles.length-i)*HOUR)) {
+    if (!candles.length || candles.some((c,i) => c.time * 1000 !== shiftTime(closedAtMs,interval,i-candles.length))) {
       throw Error('收盘数据不连续，请重试');
     }
     const result = await calculate(symbol, candles, closedAtMs, active, interval);
@@ -44,7 +45,7 @@ export function createSnapshotStore({fetchHistory, calculate, now = Date.now}) {
   function read(symbol, interval, active, requiredClose = 0) {
     const key = keyOf(symbol, interval);
     const previous = peek(symbol, interval);
-    if (previous && previous.closedAtMs >= Math.max(requiredClose, Math.floor(exchangeNow()/HOUR)*HOUR)) {
+    if (previous && previous.closedAtMs >= Math.max(requiredClose, floorTime(exchangeNow(),interval))) {
       return Promise.resolve(previous);
     }
     let job = pending.get(key);

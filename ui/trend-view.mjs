@@ -17,12 +17,12 @@ export const priceText = price => decimal.format(price);
 const utc = ms => new Date(ms).toISOString().slice(0,16).replace('T',' ') + ' UTC';
 
 // One saved alert keeps the shown decimal text even after the plan recalculates.
-export function alertDraft(symbol, side, level, price, closedAtMs) {
+export function alertDraft(symbol, side, level, price, closedAtMs, interval='1h') {
   return { symbol, side, level, closedAtMs,
     kind: kinds[level],
     comparison: (side === 'long') === (level === 'stop') ? 'atOrBelow' : 'atOrAbove',
     target: priceText(price),
-    origin: {side, interval: '1h', closedAtMs, level},
+    origin: {side, interval, closedAtMs, level},
     title: names[side] + titles[level] };
 }
 

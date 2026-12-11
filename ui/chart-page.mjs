@@ -2,6 +2,7 @@ import {snapshots} from './trend-page.mjs';
 import {createChartController,chartStatus,countdown} from './chart-controller.mjs';
 import {createPlot} from './chart-plot.mjs';
 import {alertDraft} from './trend-view.mjs';
+import {intervals,shiftTime} from './interval.mjs';
 
 const panel=document.querySelector('#chart-content');
 const native=window.__TAURI__;
@@ -15,11 +16,11 @@ const $=id=>document.getElementById('chart-'+id);
 const status=panel.querySelector('[role=status]'), retry=$('retry');
 const plot=createPlot($('plot'),(tag,view)=>{
   if(!visible() || !tag.action || view.state!=='ready' || selected.symbol!==view.symbol)return;
-  if(snapshots.exchangeNow()>=view.entry.closedAtMs+3_600_000){
+  if(snapshots.exchangeNow()>=shiftTime(view.entry.closedAtMs,view.interval)){
     controller.retry();
     return;
   }
-  const detail=alertDraft(view.symbol,tag.side,tag.id,tag.price,view.entry.closedAtMs);
+  const detail=alertDraft(view.symbol,tag.side,tag.id,tag.price,view.entry.closedAtMs,view.interval);
   window.dispatchEvent(new CustomEvent('trend-set-alert',{detail}));
 });
 const layers={volume:true,macd:true};
@@ -41,14 +42,15 @@ function render(view){
   $('price').textContent=quote?.price??'—';
   $('change').textContent=quote?.change?.replace('-','−')??'待报价';
   $('change').dataset.tone=quote?.stale||!parseFloat(quote?.change)?'neutral':quote.negative?'down':'up';
-  $('countdown').textContent=entry?countdown(view.now):'—';
+  $('countdown').textContent=entry?countdown(view.now,view.interval):'—';
   status.textContent=chartStatus(view);
   status.parentElement.hidden=!status.textContent;
   retry.hidden=!['failed','stale'].includes(view.state);
   $('empty').hidden=Boolean(entry);
   $('empty').textContent=view.state==='failed'?'暂时无法显示 K 线':'正在获取行情…';
   $('close').textContent=entry?'收盘 '+new Date(entry.closedAtMs).toISOString().slice(0,16).replace('T',' ')+' UTC':'';
-  $('direction').textContent=result?'1 小时 '+direction(result.count>=35 && result.forecast.direction)+'　4 小时 '+direction(result.higherDirection):'';
+  $('direction').textContent=result?intervals[view.interval]+' '+direction(result.count>=35 && result.forecast.direction)+
+    '　'+(result.parent?intervals[result.parent]+' '+direction(result.higherDirection):'无更大周期'):'';
   latest=view;
   plot.draw(view,layers);
 }
@@ -70,11 +72,12 @@ async function sync(){
   const allowed=await windowVisible();
   if (revision!==id) return;
   if (!allowed || !visible()) return controller.hide();
-  controller.show(selected.symbol);
+  controller.show(selected.symbol,$('interval').value);
   const rows=await native.core.invoke('quote_snapshot');
   if (id===revision) controller.quote(rows);
 }
 document.addEventListener('visibilitychange',sync);
+$('interval').onchange=()=>{controller.hide();sync();};
 window.addEventListener('tick-quotes',e=>controller.quote(e.detail));
 window.addEventListener('online',controller.retry);
 export function open(pair){selected=pair;return sync();}

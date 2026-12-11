@@ -15,7 +15,7 @@
 .chart-tools button[aria-pressed=true] { border-color:transparent; color:var(--link); background:var(--link-surface); }
 #chart-price { font:600 17px var(--mono); letter-spacing:-.4px; }
 #chart-change { width:auto; padding-inline:6px; font-size:11px; }
-#chart-interval { border-left:1px solid var(--edge); padding-left:10px; }
+#chart-interval { background:var(--raised); border:1px solid var(--edge); }
 .chart-clock { margin-right:auto; color:var(--muted); }
 .chart-clock time { color:var(--text); font:11px var(--mono); }
 .chart-warning { color:var(--amber); background:var(--warning-surface); min-height:23px; min-width:0; white-space:normal; }

@@ -1,9 +1,11 @@
+use crate::interval::Interval;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+#[cfg(test)]
 const HOUR: u64 = 3_600_000;
-const LIMIT: u64 = 800;
+const LIMIT: i32 = 800;
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Candle {
@@ -37,6 +39,7 @@ pub(crate) async fn fetch(
     rest: &str,
     symbol: &str,
     after: Option<u64>,
+    interval: Interval,
 ) -> Result<HourlyHistory, String> {
     let clock = client
         .get(format!("{rest}/time"))
@@ -48,11 +51,11 @@ pub(crate) async fn fetch(
         .json::<Clock>()
         .await
         .map_err(network)?;
-    let end = clock.server_time / HOUR * HOUR;
+    let end = interval.floor(clock.server_time).ok_or("交易所时间无效")?;
     let start = after
-        .filter(|at| *at <= end && *at % HOUR == 0)
+        .filter(|at| *at <= end && interval.valid_close(*at))
         .unwrap_or(0)
-        .max(end.saturating_sub(HOUR * LIMIT));
+        .max(interval.shift(end, -LIMIT).unwrap_or(0));
     let (candles, mut gap_before_ms) = if start >= end {
         (Vec::new(), None)
     } else {
@@ -60,7 +63,7 @@ pub(crate) async fn fetch(
             .get(format!("{rest}/klines"))
             .query(&[
                 ("symbol", symbol),
-                ("interval", "1h"),
+                ("interval", interval.name()),
                 ("limit", "800"),
                 ("startTime", &start.to_string()),
                 ("endTime", &(end - 1).to_string()),
@@ -73,7 +76,7 @@ pub(crate) async fn fetch(
             .json::<Vec<Vec<Value>>>()
             .await
             .map_err(network)?;
-        normalize(&rows, start, end)?
+        normalize_interval(&rows, start, end, interval)?
     };
     if after.is_some() && candles.first().is_some_and(|b| b.time * 1000 > start) {
         gap_before_ms = candles.first().map(|b| b.time * 1000);
@@ -88,22 +91,34 @@ pub(crate) async fn fetch(
 }
 
 fn network(error: reqwest::Error) -> String {
-    format!("无法读取 Binance 小时 K 线：{error}")
+    format!("无法读取 Binance K 线：{error}")
 }
 
+#[cfg(test)]
 fn normalize(
     rows: &[Vec<Value>],
     start: u64,
     end: u64,
 ) -> Result<(Vec<Candle>, Option<u64>), String> {
-    let invalid = "小时 K 线格式或价格无效";
+    normalize_interval(rows, start, end, Interval::Hour)
+}
+
+fn normalize_interval(
+    rows: &[Vec<Value>],
+    start: u64,
+    end: u64,
+    interval: Interval,
+) -> Result<(Vec<Candle>, Option<u64>), String> {
+    let invalid = "K 线格式或价格无效";
     let mut bars = BTreeMap::new();
     for row in rows {
         let at = row.first().and_then(Value::as_u64).ok_or(invalid)?;
         if at >= end || at < start {
             continue;
         }
-        if at % HOUR != 0 || row.get(6).and_then(Value::as_u64) != Some(at + HOUR - 1) {
+        if interval.floor(at) != Some(at)
+            || row.get(6).and_then(Value::as_u64) != Some(interval.shift(at, 1).ok_or(invalid)? - 1)
+        {
             return Err(invalid.into());
         }
         let number = |idx: usize| -> Result<f64, &str> {
@@ -137,14 +152,17 @@ fn normalize(
         }
     }
     let mut bars: Vec<_> = bars.into_values().collect();
-    if bars.last().is_some_and(|bar| bar.time * 1000 + HOUR != end) {
+    if bars
+        .last()
+        .is_none_or(|bar| interval.shift(bar.time * 1000, 1) != Some(end))
+    {
         return Err("最新收盘尚未发布，请重试".into());
     }
     // Price structure cannot span a missing hour. The contiguous tail can still
     // support an hourly reading even when there are too few complete 4h parents.
     let gap = bars
         .windows(2)
-        .rposition(|w| w[1].time - w[0].time != HOUR / 1000);
+        .rposition(|w| interval.shift(w[0].time * 1000, 1) != Some(w[1].time * 1000));
     if let Some(index) = gap {
         let tail = bars.split_off(index + 1);
         let start = tail[0].time * 1000;

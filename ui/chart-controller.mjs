@@ -1,7 +1,8 @@
-const HOUR = 3_600_000;
-export function countdown(now) {
-  const left=Math.ceil((HOUR-now%HOUR)/1000);
-  return [Math.floor(left/3600),Math.floor(left/60)%60,left%60].map(v=>String(v).padStart(2,'0')).join(':');
+import {floorTime,shiftTime} from './interval.mjs';
+export function countdown(now,interval='1h') {
+  const left=Math.ceil((shiftTime(floorTime(now,interval),interval)-now)/1000);
+  return (left>=86400?Math.floor(left/86400)+'天 ':'')+
+    [Math.floor(left/3600)%24,Math.floor(left/60)%60,left%60].map(v=>String(v).padStart(2,'0')).join(':');
 }
 export function chartStatus({state,entry,error,delayed,quote,bar}) {
   const notes = [];
@@ -63,7 +64,7 @@ export function createChartController({store, visible, windowVisible, subscribe,
   function tick(v) {
     if (!current(v)) return;
     if (now()-v.lastStream>15000) v.delayed=true;
-    if (v.entry) demand(v, Math.floor(store.exchangeNow()/HOUR)*HOUR);
+    if (v.entry) demand(v, floorTime(store.exchangeNow(),v.interval));
     else confirm(v);
     paint(v);
     if (current(v)) timer=schedule(()=>tick(v),1000);
@@ -77,7 +78,7 @@ export function createChartController({store, visible, windowVisible, subscribe,
         (bar.time===v.bar.time && (v.bar.closed || bar.eventMs<v.bar.eventMs || bar.volume<v.bar.volume))))) return;
     v.lastStream=now(); v.delayed=false;
     v.bar=bar;
-    demand(v,bar.closed ? start+HOUR : start);
+    demand(v,bar.closed ? shiftTime(start,v.interval) : start);
     paint(v);
   }
   function show(symbol,interval='1h') {

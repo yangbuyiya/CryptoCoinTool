@@ -31,6 +31,11 @@ await withDesktop(exe,profile,env,async app=>{
   assert.match(await text('#chart-close'),/UTC/);
   assert.match(await graphText(),/成交量.*MACD.*DIF —/);
   await shot('dark');
+  const setIntervalOnChart=async key=>{
+    await app.evaluate("(()=>{const el=document.querySelector('#chart-interval');el.value='"+key+"';el.dispatchEvent(new Event('change'))})()");
+    await until(()=>app.evaluate("!!document.querySelector('#chart-readout em') && document.querySelector('#chart-direction').textContent.startsWith(document.querySelector('#chart-interval').selectedOptions[0].textContent)"),key+' 就绪');
+  };
+  for(const key of ['15m','4h','1d','1h'])await setIntervalOnChart(key);
   const tagCount=()=>app.evaluate("document.querySelectorAll('.chart-levels > *').length");
   assert.equal(await tagCount(),4);
   const switchSide=()=>app.evaluate("(()=>{const s=document.querySelector('#chart-side');s.selectedIndex=1-s.selectedIndex;s.dispatchEvent(new Event('change'))})()");
@@ -119,9 +124,11 @@ await withDesktop(exe,profile,env,async app=>{
   await shot('light');
   assert.equal(await app.evaluate("document.querySelector('#chart-content').scrollWidth<=innerWidth"),true);
   await app.invoke('demo_quote',{symbol:'SHIBUSDT',price:'0.00001001',change:'2.1',stale:false});
+  await setIntervalOnChart('15m');
   await app.evaluate("(()=>{const pair=document.querySelector('#chart-pair');pair.value='SHIBUSDT';pair.dispatchEvent(new Event('change'))})()");
   await until(async()=> (await text('#chart-readout')).includes('0.00001001'),'SHIB 精度');
   assert.equal(await text('#chart-price'),'0.00001001');
+  assert.match(await text('#chart-direction'),/^15 分钟.*1 小时/);
   assert.deepEqual((await app.invoke('list_watchlist')).map(p=>p.base),['BTC','ETH','SHIB']);
   assert.equal(await app.evaluate("document.querySelector('#chart-content').scrollWidth<=innerWidth"),true);
   await shot('shib');
