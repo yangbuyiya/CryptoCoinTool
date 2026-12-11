@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing stable tag to resume publishing. Leave blank to build a test installer.
+        description: 要续发的正式版本标签，留空则只构建测试安装包。
         type: string
         required: false
   push:
@@ -58,15 +58,15 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tag = $env:RELEASE_TAG
           if ($tag -cnotmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
-            throw 'Enter an existing stable version tag, such as v0.1.1.'
+            throw '请输入正式版本标签，如 v0.1.1。'
           }
           $ref = "refs/tags/$tag"
           git merge-base --is-ancestor "$ref^{commit}" $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { throw 'The tag must exist in the default branch history.' }
+          if ($LASTEXITCODE -ne 0) { throw '标签必须存在于默认分支的历史中。' }
           $path = Join-Path $PWD 'scripts/build-windows-release.mjs'
           $releaseScript = [IO.File]::ReadAllBytes($path)
           git checkout --detach $ref
-          if ($LASTEXITCODE -ne 0) { throw 'Could not check out tagged sources.' }
+          if ($LASTEXITCODE -ne 0) { throw '无法检出标签对应的源码。' }
           [IO.File]::WriteAllBytes($path, $releaseScript)
       - uses: actions/setup-node@v6
         with:
@@ -89,7 +89,7 @@ jobs:
             exit 0
           }
           $notes = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$env:RELEASE_TAG" --jq '.body'
-          if ($LASTEXITCODE -ne 0) { throw 'Release notes could not be generated.' }
+          if ($LASTEXITCODE -ne 0) { throw '发行说明生成失败。' }
           $notes | Set-Content -Encoding utf8 release-notes.md
 
       - name: Build and sign the Windows installer
@@ -120,35 +120,35 @@ jobs:
           $assetNames = @($installer, "$installer.sig", 'latest.json')
           $tagRef = "refs/tags/$tag"
           $refs = git ls-remote origin $tagRef "$tagRef^{}"
-          if ($LASTEXITCODE -ne 0 -or !$refs) { throw 'Could not read the current release tag.' }
+          if ($LASTEXITCODE -ne 0 -or !$refs) { throw '无法读取当前发行标签。' }
           $target = $refs | Where-Object { $_ -clike "*`t$tagRef^{}" } | Select-Object -First 1
           if (!$target) { $target = $refs | Where-Object { $_ -clike "*`t$tagRef" } | Select-Object -First 1 }
           $remoteCommit = ($target -split '\s+')[0]
-          if ($remoteCommit -ne (git rev-parse HEAD)) { throw "The release tag $tag has moved." }
+          if ($remoteCommit -ne (git rev-parse HEAD)) { throw "发行标签 $tag 已被移动。" }
           $republish = (git log -1 --format=%s) -ceq "chore(republish): $tag"
           $latestTag = gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName'
-          if ($LASTEXITCODE -ne 0) { throw 'Current latest release could not be determined.' }
+          if ($LASTEXITCODE -ne 0) { throw '无法确定当前 latest 发行版。' }
           $makeLatest = $true
           if ($latestTag -match '^[vV](\d+\.\d+\.\d+)$') {
             $makeLatest = [version]$manifest.version -ge [version]$Matches[1]
           }
           $existing = gh release view $tag --json isDraft 2>$null
           if ($LASTEXITCODE -eq 0) {
-            if (-not ($existing | ConvertFrom-Json).isDraft -and -not $republish) { throw "$tag is already published." }
+            if (-not ($existing | ConvertFrom-Json).isDraft -and -not $republish) { throw "$tag 已发布过。" }
           } else {
             gh release create $tag --verify-tag --draft --title "刻度 TICK $tag" --notes-file release-notes.md
-            if ($LASTEXITCODE -ne 0) { throw 'Draft could not be created.' }
+            if ($LASTEXITCODE -ne 0) { throw '草稿发行页创建失败。' }
           }
           $assetPaths = $assetNames | ForEach-Object { Join-Path 'dist/windows-release' $_ }
           gh release upload $tag @assetPaths --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Draft asset upload failed.' }
+          if ($LASTEXITCODE -ne 0) { throw '草稿资产上传失败。' }
           $assets = gh release view $tag --json assets --jq '.assets[].name'
-          if ($LASTEXITCODE -ne 0) { throw 'Draft assets could not be verified.' }
+          if ($LASTEXITCODE -ne 0) { throw '无法读取草稿资产以校验。' }
           foreach ($name in $assetNames) {
-            if ($name -cnotin $assets) { throw "Missing release asset: $name" }
+            if ($name -cnotin $assets) { throw "发行页缺少资产：$name" }
           }
           gh release edit $tag --draft=false "--latest=$($makeLatest.ToString().ToLowerInvariant())" --notes-file release-notes.md
-          if ($LASTEXITCODE -ne 0) { throw 'Draft could not be published.' }
+          if ($LASTEXITCODE -ne 0) { throw '草稿发布失败。' }
           $versioned = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/latest.json"
           $source = if ($makeLatest) { "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/latest.json" } else { $versioned }
           "TICK_VERIFY_UPDATE_URL=$source" >> $env:GITHUB_ENV
@@ -164,7 +164,7 @@ jobs:
               $live = Invoke-RestMethod -Uri $source -TimeoutSec 15
               $liveAsset = $live.platforms.'windows-x86_64'
               if ($live.version -ne $expected.version -or $liveAsset.url -cne $expectedAsset.url -or $liveAsset.signature -cne $expectedAsset.signature) {
-                throw 'Public update manifest does not match the staged release.'
+                throw '公开更新清单与本次发布内容不一致。'
               }
               Invoke-WebRequest -Method Head -Uri $liveAsset.url -TimeoutSec 15 | Out-Null
               Invoke-WebRequest -Method Head -Uri "$($liveAsset.url).sig" -TimeoutSec 15 | Out-Null

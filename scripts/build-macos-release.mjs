@@ -22,16 +22,16 @@ function requireRelease(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-requireRelease(process.platform === 'darwin', 'macOS release builds require macOS.');
-requireRelease(version, 'Use a stable version tag such as v0.1.3.');
-requireRelease(validTargets, 'Targets must be aarch64-apple-darwin or x86_64-apple-darwin.');
-requireRelease(/^[\w.-]+\/[\w.-]+$/.test(repository), 'Invalid GitHub repository name.');
-requireRelease(publicKey && process.env.TAURI_SIGNING_PRIVATE_KEY?.trim(), 'Configure the TICK updater public key and Tauri signing private key.');
+requireRelease(process.platform === 'darwin', 'macOS 发布包必须在 macOS 上构建。');
+requireRelease(version, '请使用正式版本号标签，如 v0.1.3。');
+requireRelease(validTargets, '构建目标只能是 aarch64-apple-darwin 或 x86_64-apple-darwin。');
+requireRelease(/^[\w.-]+\/[\w.-]+$/.test(repository), 'GitHub 仓库名格式无效。');
+requireRelease(publicKey && process.env.TAURI_SIGNING_PRIVATE_KEY?.trim(), '请先配置 TICK 更新公钥（TICK_UPDATER_PUBLIC_KEY）和 Tauri 签名私钥（TAURI_SIGNING_PRIVATE_KEY）。');
 let mirror;
 if (mirrorOrigin) {
   const url = new URL(mirrorOrigin);
   requireRelease(url.protocol === 'https:' && !url.username && !url.password
-    && url.pathname === '/' && !url.search && !url.hash, 'The mirror must be an HTTPS origin without a path, credentials, query or fragment.');
+    && url.pathname === '/' && !url.search && !url.hash, '镜像地址必须是 HTTPS 源，且不能带路径、凭据、查询或片段。');
   mirror = new URL('/Crypto-Coin-Tool/releases/', url);
 }
 const tauri = readJson('src-tauri/tauri.conf.json');
@@ -46,7 +46,7 @@ const versions = [
   /^version = "([^"]+)"/m.exec(cargo)?.[1],
   /^name = "crypto-coin-tool"\r?\nversion = "([^"]+)"/m.exec(cargoLock)?.[1],
 ];
-requireRelease(versions.every(value => value === version), 'Release tag must match the Tauri, Cargo and npm versions.');
+requireRelease(versions.every(value => value === version), '发布标签必须与 Tauri、Cargo 和 npm 的版本号一致。');
 
 const temp = mkdtempSync(join(tmpdir(), 'tick-macos-release-'));
 const overrideFile = join(temp, 'release.json');
@@ -67,11 +67,11 @@ try {
       'build', '--target', target, '--config', overrideFile, '--', '--locked',
     ], { cwd: root, stdio: 'inherit' });
     if (build.error) throw build.error;
-    requireRelease(build.status === 0, `Signed Tauri build failed for ${target}.`);
+    requireRelease(build.status === 0, `Tauri 签名构建失败（${target}）。`);
 
     const macosBundle = join(targetDir, target, 'release', 'bundle', 'macos');
     const artifacts = readdirSync(macosBundle).filter(name => name.endsWith('.app.tar.gz'));
-    requireRelease(artifacts.length === 1, `Expected one macOS updater artifact for ${target}.`);
+    requireRelease(artifacts.length === 1, `目录里应恰好有一个 macOS 更新产物（${target}）。`);
     const [artifact] = artifacts;
     const sigName = artifact + '.sig';
     const signature = readFileSync(join(macosBundle, sigName), 'utf8').trim();
@@ -80,20 +80,20 @@ try {
     const signedComment = signed[2]?.split('\t') || [];
     const signatureKeyId = Buffer.from(signed[1] || '', 'base64').subarray(2, 10);
     const publicKeyId = Buffer.from(pub[1] || '', 'base64').subarray(2, 10);
-    requireRelease(signatureKeyId.length === 8 && signatureKeyId.equals(publicKeyId), 'Updater artifact signature must match the public key in the application.');
+    requireRelease(signatureKeyId.length === 8 && signatureKeyId.equals(publicKeyId), '更新产物签名与应用内公钥不匹配。');
     requireRelease(signedComment.includes(`version:${version}`) && signedComment.includes(`file:${artifact}`),
-      'Tauri must sign the exact version and updater artifact that are being published.');
+      'Tauri 签的版本或文件名与本次要发布的不一致。');
 
     const dmgBundle = join(targetDir, target, 'release', 'bundle', 'dmg');
     const disks = readdirSync(dmgBundle).filter(name => name.endsWith(`_${version}_${target.split('-')[0]}.dmg`));
-    requireRelease(disks.length === 1, `Expected one macOS ${target.split('-')[0]} DMG for the release.`);
+    requireRelease(disks.length === 1, `发布目录里应恰好有一个 macOS ${target.split('-')[0]} DMG。`);
     const [disk] = disks;
 
     // 与 Windows 相同处理：发行资产名去掉空格，避免 GitHub 下载地址被转义。
     const assetName = artifact.replaceAll(' ', '.');
-    requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'Unsupported macOS release asset name.');
+    requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'macOS 发行资产名包含不支持的字符。');
     const diskName = disk.replaceAll(' ', '.');
-    requireRelease(/^[A-Za-z0-9_.-]+$/.test(diskName), 'Unsupported macOS release asset name.');
+    requireRelease(/^[A-Za-z0-9_.-]+$/.test(diskName), 'macOS 发行资产名包含不支持的字符。');
     assets.push({
       target,
       platform: `darwin-${target.split('-')[0]}`,

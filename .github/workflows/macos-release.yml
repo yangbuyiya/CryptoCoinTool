@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing stable tag to resume publishing. Leave blank to build a test DMG.
+        description: 要续发的正式版本标签，留空则只构建测试 DMG。
         type: string
         required: false
   push:
@@ -135,11 +135,11 @@ jobs:
                 break
               fi
             fi
-            echo "Release manifest for $tag not visible yet (attempt $attempt/40); waiting 60s." >&2
+            echo "发行清单 $tag 还不可见（第 $attempt/40 次），60 秒后重试。" >&2
             sleep 60
           done
           if [ "$release_exists" = "false" ]; then
-            echo "No existing release; creating a draft release." >&2
+            echo "没有已存在的发行页，创建新的草稿发行。" >&2
             gh release create "$tag" --verify-tag --draft --title "刻度 TICK $tag" --generate-notes
           fi
           node - <<'NODE'
@@ -148,12 +148,12 @@ jobs:
           let live = {};
           try { live = JSON.parse(fs.readFileSync("live-latest.json", "utf8")); } catch {}
           if (live.version && live.version !== darwin.version) {
-            throw new Error(`Live manifest version ${live.version} differs from darwin manifest ${darwin.version}`);
+            throw new Error(`线上清单版本 ${live.version} 与 darwin 清单版本 ${darwin.version} 不一致`);
           }
           const merged = { ...darwin, ...live, platforms: { ...live.platforms, ...darwin.platforms } };
           for (const [platform, update] of Object.entries(merged.platforms)) {
             if (!update || typeof update.url !== "string" || typeof update.signature !== "string") {
-              throw new Error(`Merged manifest platform is incomplete: ${platform}`);
+              throw new Error(`合并后的清单缺少完整平台条目：${platform}`);
             }
           }
           fs.writeFileSync("merged-latest.json", `${JSON.stringify(merged, null, 2)}\n`);
@@ -177,7 +177,7 @@ jobs:
             const fs = require("node:fs");
             for (const file of fs.readdirSync("dist/macos-release")) process.stdout.write(file + "\n");
           '); do
-            printf '%s\n' "$assets" | grep -Fxq "$name" || { echo "Missing release asset: $name" >&2; exit 1; }
+            printf '%s\n' "$assets" | grep -Fxq "$name" || { echo "发行页缺少资产：$name" >&2; exit 1; }
           done
           # 版本化下载地址必须可访问，签名文件随主资产一起发布。
           node -e '

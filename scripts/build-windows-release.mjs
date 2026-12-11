@@ -17,15 +17,15 @@ function requireRelease(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-requireRelease(process.platform === 'win32', 'Windows installer builds require Windows.');
-requireRelease(version, 'Use a stable version tag such as v0.1.1.');
-requireRelease(/^[\w.-]+\/[\w.-]+$/.test(repository), 'Invalid GitHub repository name.');
-requireRelease(publicKey && process.env.TAURI_SIGNING_PRIVATE_KEY?.trim(), 'Configure the TICK updater public key and Tauri signing private key.');
+requireRelease(process.platform === 'win32', 'Windows 安装包必须在 Windows 上构建。');
+requireRelease(version, '请使用正式版本号标签，如 v0.1.1。');
+requireRelease(/^[\w.-]+\/[\w.-]+$/.test(repository), 'GitHub 仓库名格式无效。');
+requireRelease(publicKey && process.env.TAURI_SIGNING_PRIVATE_KEY?.trim(), '请先配置 TICK 更新公钥（TICK_UPDATER_PUBLIC_KEY）和 Tauri 签名私钥（TAURI_SIGNING_PRIVATE_KEY）。');
 let mirror;
 if (mirrorOrigin) {
   const url = new URL(mirrorOrigin);
   requireRelease(url.protocol === 'https:' && !url.username && !url.password
-    && url.pathname === '/' && !url.search && !url.hash, 'The mirror must be an HTTPS origin without a path, credentials, query or fragment.');
+    && url.pathname === '/' && !url.search && !url.hash, '镜像地址必须是 HTTPS 源，且不能带路径、凭据、查询或片段。');
   mirror = new URL('/Crypto-Coin-Tool/releases/', url);
 }
 const tauri = readJson('src-tauri/tauri.conf.json');
@@ -40,7 +40,7 @@ const versions = [
   /^version = "([^"]+)"/m.exec(cargo)?.[1],
   /^name = "crypto-coin-tool"\r?\nversion = "([^"]+)"/m.exec(cargoLock)?.[1],
 ];
-requireRelease(versions.every(value => value === version), 'Release tag must match the Tauri, Cargo and npm versions.');
+requireRelease(versions.every(value => value === version), '发布标签必须与 Tauri、Cargo 和 npm 的版本号一致。');
 
 const temp = mkdtempSync(join(tmpdir(), 'tick-windows-release-'));
 const overrideFile = join(temp, 'release.json');
@@ -57,12 +57,12 @@ try {
     'build', '--target', target, '--config', overrideFile, '--', '--locked',
   ], { cwd: root, stdio: 'inherit' });
   if (build.error) throw build.error;
-  requireRelease(build.status === 0, 'Signed Tauri build failed.');
+  requireRelease(build.status === 0, 'Tauri 签名构建失败。');
 
   const targetDir = resolve(root, process.env.CARGO_TARGET_DIR || 'src-tauri/target');
   const bundle = join(targetDir, target, 'release', 'bundle', 'nsis');
   const installers = readdirSync(bundle).filter(name => name.endsWith(`_${version}_x64-setup.exe`));
-  requireRelease(installers.length === 1, 'Expected one Windows x64 NSIS installer for the release.');
+  requireRelease(installers.length === 1, '发布目录里应恰好有一个 Windows x64 NSIS 安装包。');
   const [installer] = installers;
   const sigName = installer + '.sig';
   const signature = readFileSync(join(bundle, sigName), 'utf8').trim();
@@ -71,13 +71,13 @@ try {
   const signedComment = signed[2]?.split('\t') || [];
   const signatureKeyId = Buffer.from(signed[1] || '', 'base64').subarray(2, 10);
   const publicKeyId = Buffer.from(pub[1] || '', 'base64').subarray(2, 10);
-  requireRelease(signatureKeyId.length === 8 && signatureKeyId.equals(publicKeyId), 'Installer signature must match the public key in the application.');
+  requireRelease(signatureKeyId.length === 8 && signatureKeyId.equals(publicKeyId), '安装包签名与应用内公钥不匹配。');
   requireRelease(signedComment.includes(`version:${version}`) && signedComment.includes(`file:${installer}`),
-    'Tauri must sign the exact version and installer that are being published.');
+    'Tauri 签的版本或文件名与本次要发布的不一致。');
 
   // Publish the same filename GitHub will expose for NSIS names with spaces.
   const assetName = installer.replaceAll(' ', '.');
-  requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'Unsupported Windows release asset name.');
+  requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'Windows 发行资产名包含不支持的字符。');
   const output = join(root, 'dist', 'windows-release');
   mkdirSync(output, { recursive: true });
   const copyAssets = directory => {

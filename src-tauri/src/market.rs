@@ -451,7 +451,7 @@ impl Market {
         deliver: &(impl Fn(Quote) + Sync),
     ) -> Result<(), reqwest::Error> {
         for chunk in symbols.chunks(50) {
-            let symbols = serde_json::to_string(chunk).expect("strings serialize");
+            let symbols = serde_json::to_string(chunk).expect("字符串序列化不会失败");
             let response = self
                 .http
                 .get(format!("{REST}/ticker/24hr"))
@@ -703,7 +703,7 @@ mod tests {
                     }
                 }
             }
-            panic!("stream closed before a quote");
+            panic!("在收到行情前实时流就关闭了");
         })
         .await
         .unwrap();
@@ -723,7 +723,7 @@ mod tests {
         let symbols = [selected.symbol];
         let worker = market.watch_symbols(&disconnected, &symbols, &observe);
         tokio::select! {
-            _ = worker => panic!("feed stopped unexpectedly"),
+            _ = worker => panic!("行情订阅进程意外退出"),
             result = timeout(Duration::from_secs(25), async {
                 for _ in 0..2 {
                     let quote = received.recv().await.unwrap();

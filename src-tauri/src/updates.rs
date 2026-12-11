@@ -523,7 +523,7 @@ mod tests {
             );
         };
         let unexpected_install =
-            |_: &Update, _: &[u8]| panic!("unverified package reached installation");
+            |_: &Update, _: &[u8]| panic!("未验证的安装包进入了安装流程");
         available().await;
         assert!(run_update(app.handle(), "0.1.2", unexpected_install)
             .await
