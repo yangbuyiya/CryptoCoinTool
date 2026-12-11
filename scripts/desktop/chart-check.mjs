@@ -35,7 +35,12 @@ await withDesktop(exe,profile,env,async app=>{
     await app.evaluate("(()=>{const el=document.querySelector('#chart-interval');el.value='"+key+"';el.dispatchEvent(new Event('change'))})()");
     await until(()=>app.evaluate("!!document.querySelector('#chart-readout em') && document.querySelector('#chart-direction').textContent.startsWith(document.querySelector('#chart-interval').selectedOptions[0].textContent)"),key+' 就绪');
   };
-  for(const key of ['15m','4h','1d','1h'])await setIntervalOnChart(key);
+  for(const key of ['1m','5m','15m','30m','4h','1d','1w','1M','1h']){
+    await setIntervalOnChart(key);
+    const title=await text('#chart-direction');
+    if(key==='1M')assert.match(title,/无更大周期/);
+    if(key==='1w')assert.match(title,/月线 (偏多|偏空|方向待明)/);
+  }
   const tagCount=()=>app.evaluate("document.querySelectorAll('.chart-levels > *').length");
   assert.equal(await tagCount(),4);
   const switchSide=()=>app.evaluate("(()=>{const s=document.querySelector('#chart-side');s.selectedIndex=1-s.selectedIndex;s.dispatchEvent(new Event('change'))})()");

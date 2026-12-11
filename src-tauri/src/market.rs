@@ -191,13 +191,12 @@ impl Market {
             let end = interval.floor(clock).ok_or("模拟时间无效")?;
             let mut batch = demo_history(symbol, None, clock, epoch);
             batch.closed_at_ms = end;
-            let first = interval.shift(end, -800).unwrap_or(0);
-            for (index, bar) in batch.candles.iter_mut().enumerate() {
-                bar.time = interval.shift(first, index as i32).unwrap_or_default() / 1000;
+            for (index, bar) in batch.candles.iter_mut().rev().enumerate() {
+                bar.time = interval.shift(end, -(index as i32) - 1).unwrap_or_default() / 1000;
             }
             batch
                 .candles
-                .retain(|bar| bar.time * 1000 >= after_close_ms.unwrap_or(0));
+                .retain(|bar| bar.time * 1000 >= after_close_ms.unwrap_or(0).max(1_503_014_400_000));
             return Ok(batch);
         }
         crate::candles::fetch(&self.http, REST, symbol, after_close_ms, interval).await

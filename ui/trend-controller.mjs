@@ -34,7 +34,7 @@ export function createSnapshotStore({fetchHistory, calculate, now = Date.now}) {
     if (!candles.length || candles.some((c,i) => c.time * 1000 !== shiftTime(closedAtMs,interval,i-candles.length))) {
       throw Error('收盘数据不连续，请重试');
     }
-    const result = await calculate(symbol, candles, closedAtMs, active, interval);
+    const result = await calculate(symbol, candles, closedAtMs, active, interval,batch.months);
     if (!active() || !result) return;
     if (gapBeforeMs) result.gapBeforeMs = gapBeforeMs;
     const entry = {closedAtMs, candles, result};

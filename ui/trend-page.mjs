@@ -7,10 +7,17 @@ const currentWindow = native.window.getCurrentWindow();
 const windowVisible = async () => !(await currentWindow.isMinimized());
 let minimized = false, selected, initialized = false;
 export const snapshots = createSnapshotStore({
-  fetchHistory: (symbol, afterCloseMs, interval) => native.core.invoke('hourly_history', {symbol, afterCloseMs,interval}),
-  calculate: async (symbol, bars, closedAtMs, active,interval) => {
+  fetchHistory: async (symbol, afterCloseMs, interval) => {
+    const history=period=>native.core.invoke('hourly_history',{symbol,interval:period,
+      afterCloseMs:period===interval?afterCloseMs:undefined});
+    if(interval!=='1w')return history(interval);
+    const [batch,months]=await Promise.all([history(interval),history('1M').catch(()=>null)]);
+    if(months?.symbol===symbol)batch.months=months.candles;
+    return batch;
+  },
+  calculate: async (symbol, bars, closedAtMs, active,interval,months) => {
     const {analyzeHourly} = await import('./generated/trend-engine.mjs');
-    if (await windowVisible() && active()) return analyzeHourly(symbol, bars, closedAtMs,interval);
+    if (await windowVisible() && active()) return analyzeHourly(symbol, bars, closedAtMs,interval,months);
   },
 });
 const controller = createTrendController({

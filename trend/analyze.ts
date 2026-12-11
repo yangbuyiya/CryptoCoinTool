@@ -6,7 +6,7 @@ import { deriveHigherFromPrimary } from '../vendor/trend-workbench/higher-from-p
 import type { Candle, MarketData, Interval } from '../vendor/trend-workbench/market-types.ts';
 import {higherInterval,candleAvailableAt} from '../vendor/trend-workbench/timeframe-context.ts';
 
-export function analyzeHourly(symbol: string, bars: Candle[], closedAtMs: number, interval:Interval='1h') {
+export function analyzeHourly(symbol: string, bars: Candle[], closedAtMs: number, interval:Interval='1h', months:Candle[]=[]) {
   const candles = bars.map(bar => ({ ...bar, closed: true }));
   const data: MarketData = {
     instrument: { id: 'crypto:' + symbol, market: 'crypto', symbol, name: symbol, exchange: 'Binance', currency: 'USDT' },
@@ -14,7 +14,14 @@ export function analyzeHourly(symbol: string, bars: Candle[], closedAtMs: number
     adjustment: 'unadjusted', warnings: [], availableIntervals: [interval], delayNotice: '',
   };
   const context = { market: data.instrument.market, symbol, interval: data.interval, source: data.source, adjustment: data.adjustment };
-  const higher = deriveHigherFromPrimary(data);
+  // A week can span two months. Never aggregate weekly ranges into a month.
+  const complete = months.filter(c=>candleAvailableAt(c,'crypto','1M')*1000<=closedAtMs);
+  const d=new Date(closedAtMs);
+  const aligned=complete.length>=35 && complete.every((c,i)=>
+    c.time*1000===Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+i-complete.length,1));
+  const higher:MarketData|null = interval==='1w'
+    ? (aligned?{...data,interval:'1M',availableIntervals:['1M'],candles:complete.map(c=>({...c,closed:true}))}:null)
+    : deriveHigherFromPrimary(data);
   const parent=higherInterval('crypto',interval);
   const analysis = analyze(candles, {
     penMode: 'new', skipCalibration: true, skipTradePlans: true,

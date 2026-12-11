@@ -12,7 +12,7 @@ function batch(symbol,interval,count=800){
   const candles=sample(.06,count,10).candles.map((bar,i)=>({...bar,time:shiftTime(closedAtMs,interval,i-count)/1000}));
   return {symbol,serverTimeMs:now,closedAtMs,candles};
 }
-for(const [interval,parent] of [['15m','1h'],['1h','4h'],['4h','1d'],['1d','1w']]){
+for(const [interval,parent] of [['1m','5m'],['5m','15m'],['15m','1h'],['30m','4h'],['1h','4h'],['4h','1d'],['1d','1w']]){
   test(interval+' excludes incomplete '+parent+' groups',()=>{
     const {symbol,candles,closedAtMs}=batch('ETHUSDT',interval);
     const result=analyzeHourly(symbol,candles,closedAtMs,interval);
@@ -21,6 +21,18 @@ for(const [interval,parent] of [['15m','1h'],['1h','4h'],['4h','1d'],['1d','1w']
     assert.equal(analyzeHourly(symbol,candles.slice(-40),closedAtMs,interval).higherCloseMs,null);
   });
 }
+test('weekly background only uses independent natural months closed by the selected Monday',()=>{
+  const weeks=batch('ETHUSDT','1w',400),months=batch('ETHUSDT','1M',110);
+  for(const cutoff of [Date.UTC(2024,1,26),Date.UTC(2024,2,4),Date.UTC(2024,11,30),Date.UTC(2025,0,6)]){
+    const bars=weeks.candles.filter(b=>shiftTime(b.time*1000,'1w')<=cutoff);
+    const analyze=rows=>analyzeHourly(weeks.symbol,bars,cutoff,'1w',rows);
+    assert.equal(analyze().higherCloseMs,null);
+    const result=analyze(months.candles);
+    assert.equal(result.higherCloseMs,floorTime(cutoff,'1M'));
+    assert.deepEqual(result,analyze(months.candles.filter(b=>shiftTime(b.time*1000,'1M')<=cutoff)));
+  }
+  assert.equal(analyzeHourly(months.symbol,months.candles,months.closedAtMs,'1M').parent,null);
+});
 test('a late previous interval cannot publish, current interval uses exchange time',async()=>{
   const calls=[],frames=[];
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
