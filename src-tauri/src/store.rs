@@ -62,11 +62,7 @@ pub enum Level {
     Tp2,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub enum Interval {
-    #[serde(rename = "1h")]
-    Hour,
-}
+pub use crate::interval::Interval;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

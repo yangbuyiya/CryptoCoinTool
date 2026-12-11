@@ -35,8 +35,7 @@ pub fn direction(
     };
     if kind != expected_kind
         || comparison.is_some_and(|value| value != expected)
-        || origin.closed_at_ms == 0
-        || origin.closed_at_ms % 3_600_000 != 0
+        || !origin.interval.valid_close(origin.closed_at_ms)
     {
         return Err("方案档位、收盘时间或比较方向不匹配".into());
     }
