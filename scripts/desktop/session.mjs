@@ -106,15 +106,17 @@ export async function withDesktop(executable, profile, environment, run) {
     async function stopCounts() { await command('Profiler.stopPreciseCoverage'); await command('Profiler.disable'); }
     await until(() => evaluate("Boolean(window.tickViews && document.querySelector('#watchlist'))"), '行情小窗');
     try {
-      await run({pid:child.pid, evaluate, invoke, click, input, command, startCounts, counts, stopCounts});
+      await run({pid:child.pid, exited, evaluate, invoke, click, input, command, startCounts, counts, stopCounts});
     } catch (error) {
       const state = await evaluate("({panels:[...document.querySelectorAll('dialog[open]')].map(d=>d.id),active:document.activeElement?.outerHTML.slice(0,180),visible:document.querySelector('dialog[data-active]')?.innerText})").catch(()=>null);
       console.error('测试窗口状态', state);
       throw error;
     }
-    // The app may terminate before the exit command's IPC promise resolves.
-    await command('Runtime.evaluate', {expression:"void window.__TAURI__.core.invoke('control_window',{action:'exit'})"}).catch(()=>{});
-    await until(() => child.exitCode !== null, '退出应用后进程结束');
+    if (child.exitCode === null) {
+      // The app may terminate before the exit command's IPC promise resolves.
+      await command('Runtime.evaluate', {expression:"void window.__TAURI__.core.invoke('control_window',{action:'exit'})"}).catch(()=>{});
+      await until(() => child.exitCode !== null, '退出应用后进程结束');
+    }
     assert.equal((await exited)[0], 0);
   } finally {
     socket?.close();
