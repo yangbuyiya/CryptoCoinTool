@@ -76,6 +76,9 @@ h2 { flex: 1; font-size: 13px; }
 .quote-notice { display: grid; place-items: center; height: 20px; padding: 0 2px; border-radius: 4px; color: var(--muted); background: var(--raised); font-size: 11px; font-weight: 500; }
 .quote-notice[data-tone="up"] { color: var(--up); background: #372328; }
 .quote-notice[data-tone="down"] { color: var(--down); background: #18312f; }
+body[data-show-change="false"] #watchlist .quote-notice { display: none; }
+body[data-show-change="false"] .column-head span:nth-child(3) { display: none; }
+body[data-show-change="false"] .quote-grid { grid-template-columns: minmax(0, 1fr) minmax(max-content, 1.3fr); }
 .quote-age { font-size: 9px; color: var(--amber); }
 #quote-footer { flex: none; height: 15px; display: flex; justify-content: space-between; align-items: center; padding: 0 9px; background: #181b24; color: var(--dim); font-size: 9px; white-space: nowrap; }
 #watchlist-empty { flex: 1; display: grid; place-items: center; }
@@ -174,11 +177,12 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .titlebar, #quote-footer { background: transparent; }
 @media (max-width: 289px), (max-height: 151px) { main { --bar-height: 23px; --foot-height: 0px; } }
 .prefs { padding: 0 11px 5px; }
+.pref-group { margin: 8px 0 -2px; font-size: 10px; font-weight: 600; color: var(--muted); }
 .pref-line, .pref-opacity { display: flex; align-items: center; justify-content: space-between; padding: 10px 0; font-size: 11px; }
 .prefs small, .prefs-note { color: var(--dim); font-size: 9px; font-weight: 400; }
 .pref-line small { display: block; margin-top: 3px; }
-#keep-on-top { appearance: none; cursor: pointer; margin: 0; width: 44px; height: 24px; border: 0; border-radius: 13px; background: radial-gradient(circle at 12px center, white 8px, transparent 9px) #474c59; }
-#keep-on-top:checked { background: radial-gradient(circle at 32px center, white 8px, transparent 9px) var(--blue); }
+#keep-on-top, #show-change { appearance: none; cursor: pointer; margin: 0; width: 44px; height: 24px; border: 0; border-radius: 13px; background: radial-gradient(circle at 12px center, white 8px, transparent 9px) #474c59; }
+#keep-on-top:checked, #show-change:checked { background: radial-gradient(circle at 32px center, white 8px, transparent 9px) var(--blue); }
 .pref-opacity { display: grid; grid-template-columns: 1fr auto; gap: 4px; border-block: 1px solid var(--line); }
 #opacity { appearance: none; width: 100%; height: 13px; margin: 3px 0 0; grid-column: span 2; background: transparent; cursor: pointer; }
 #opacity::-webkit-slider-runnable-track { height: 6px; border-radius: 4px; background: linear-gradient(to right, var(--blue) var(--range-progress), var(--line) var(--range-progress)); }

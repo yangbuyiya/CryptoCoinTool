@@ -60,12 +60,15 @@
   <dialog data-panel="settings" id="settings-dialog" aria-labelledby="settings-heading">
     <header class="page-head" data-tauri-drag-region><div><h2 id="settings-heading">窗口设置</h2><p>下次打开自动恢复</p></div><button class="close-view" data-close aria-label="返回行情">×</button></header>
     <div class="view-body prefs">
+      <h3 class="pref-group">通用</h3>
       <label class="pref-line"><span>置顶显示<small>始终位于其他窗口之上</small></span><input id="keep-on-top" type="checkbox" role="switch"></label>
       <div class="pref-opacity"><label for="opacity">不透明度</label><output for="opacity" id="opacity-value">100%</output>
         <input id="opacity" type="range" min="45" max="100" value="100"><small>45%</small><small>100%</small>
       </div>
       <div class="pref-line"><span>窗口尺寸</span><span class="segments"><button data-width="312">312×180</button><button data-width="280">280×140</button></span></div>
       <p class="prefs-note">拖动标题栏移动，拖动边缘缩放。下次打开时恢复窗口偏好。</p>
+      <h3 class="pref-group">显示</h3>
+      <label class="pref-line"><span>24h 涨跌幅<small>自选列表的币安 24 小时口径涨跌</small></span><input id="show-change" type="checkbox" role="switch"></label>
       <div class="settings-actions"><button id="open-history" type="button">触发记录</button><button id="exit-window" type="button">退出应用</button></div>
       <section id="updates" aria-labelledby="updates-heading">
         <div class="pref-line">
