@@ -36,6 +36,23 @@
 [data-panel="rules"] #chart-back { display:none; }
 #chart-plot svg > g { pointer-events:none; }
 #chart-plot svg.dragging { cursor:grabbing; }
+#chart-side { align-self:center; font-size:11px; border-radius:4px; padding:2px; background:var(--raised); border:1px solid var(--edge); }
+[data-panel="rules"] #chart-side { display:none; }
+.chart-levels > * {
+  position:absolute; display:flex; flex-direction:column; justify-content:center;
+  text-align:left; min-height:0; padding:1px 6px; font-size:10px; line-height:13px;
+  --level:var(--down); color:var(--level); border:1px solid color-mix(in srgb,var(--level) 60%,transparent);
+  background:color-mix(in srgb,var(--level) 9%,var(--surface)); border-radius:4px;
+  user-select:text; white-space:nowrap;
+}
+.chart-levels [data-level="entry"] { --level:var(--link); }
+.chart-levels [data-level="stop"],.chart-levels [data-level="resistance"] { --level:var(--amber); }
+.chart-levels strong,.chart-levels small { color:var(--text); font:10px/13px var(--mono); }
+.chart-levels small { color:var(--muted); }
+.chart-levels .compact { flex-direction:row; align-items:center; justify-content:space-between; }
+.chart-levels button:enabled:hover { border-color:var(--level); background:var(--raised); }
+.chart-levels button:enabled span::after { content:" ＋"; }
+.chart-levels button:disabled { opacity:.85; }
 .chart-foot time { font:10px var(--mono); }
 @media(max-width:700px) {
   .chart-tools,#chart-readout,.chart-foot { padding-inline:8px; gap:6px; }

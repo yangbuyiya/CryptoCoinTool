@@ -31,6 +31,14 @@ await withDesktop(exe,profile,env,async app=>{
   assert.match(await text('#chart-close'),/UTC/);
   assert.match(await graphText(),/成交量.*MACD.*DIF —/);
   await shot('dark');
+  const tagCount=()=>app.evaluate("document.querySelectorAll('.chart-levels > *').length");
+  assert.equal(await tagCount(),4);
+  const switchSide=()=>app.evaluate("(()=>{const s=document.querySelector('#chart-side');s.selectedIndex=1-s.selectedIndex;s.dispatchEvent(new Event('change'))})()");
+  const stop=()=>text('[data-level=stop] strong');
+  const initialStop=await stop();
+  await switchSide();
+  assert.notEqual(await stop(),initialStop);
+  await switchSide();
   const count=()=>app.evaluate("document.querySelectorAll('#chart-plot [data-time]').length");
   const initial=await count();
   await app.click('#chart-in');
@@ -40,6 +48,7 @@ await withDesktop(exe,profile,env,async app=>{
   const mouse=(type,x)=>app.command('Input.dispatchMouseEvent',{type,x,y:210,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1});
   await mouse('mousePressed',120);await mouse('mouseMoved',302);await mouse('mouseReleased',302);
   await until(()=>app.evaluate("!document.querySelector('#chart-back').hidden"),'查看历史');
+  assert.equal(await tagCount(),0);
   await app.click('#chart-reset');
   assert.equal(await app.evaluate("document.querySelector('#chart-back').hidden"),true);
   const hover=async(x,y)=>app.command('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
@@ -68,4 +77,11 @@ await withDesktop(exe,profile,env,async app=>{
   assert.deepEqual((await app.invoke('list_watchlist')).map(p=>p.base),['BTC','ETH','SHIB']);
   assert.equal(await app.evaluate("document.querySelector('#chart-content').scrollWidth<=innerWidth"),true);
   await shot('shib');
+  assert.equal(await app.evaluate("Array.from(document.querySelectorAll('.chart-levels > *')).every(el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight)"),true);
+  const price=await stop();
+  await app.evaluate("document.querySelector('[data-level=stop]').focus()");
+  assert.equal(await app.evaluate('document.activeElement.dataset.level'),'stop');
+  for(const type of ['keyDown','keyUp'])await app.command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:type==='keyDown'?'\r':''});
+  await until(()=>app.evaluate("document.querySelector('#editor-dialog').open"),'键盘打开止损');
+  assert.equal(await app.evaluate("document.querySelector('#rule-target').value"),price);
 });

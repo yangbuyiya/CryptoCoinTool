@@ -7,7 +7,7 @@ const reasons = {
   'direction-unavailable': '方向所需的历史不足',
 };
 const source = { 'confirmed-center': '已确认中枢', 'confirmed-stroke': '已确认笔', 'confirmed-fractal': '已确认分型', 'atr-reference': '波动估算' };
-const triggers = { 'close-above':'收盘站上', 'close-below':'收盘跌破',
+export const triggers = { 'close-above':'收盘站上', 'close-below':'收盘跌破',
   'touch-then-close-above':'触及后收盘站上', 'touch-then-close-below':'触及后收盘跌破' };
 const names = { long: '做多', short: '做空' };
 const kinds = { stop: 'stopLoss', tp1: 'takeProfit', tp2: 'takeProfit' };

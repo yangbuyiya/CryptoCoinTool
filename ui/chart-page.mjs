@@ -1,6 +1,7 @@
 import {snapshots} from './trend-page.mjs';
 import {createChartController,chartStatus,countdown} from './chart-controller.mjs';
 import {createPlot} from './chart-plot.mjs';
+import {alertDraft} from './trend-view.mjs';
 
 const panel=document.querySelector('#chart-content');
 const native=window.__TAURI__;
@@ -12,7 +13,12 @@ const css=document.createElement('link');
 css.rel='stylesheet';css.href='chart.css';document.head.append(css);
 const $=id=>document.getElementById('chart-'+id);
 const status=panel.querySelector('[role=status]'), retry=$('retry');
-const plot=createPlot($('plot')), layers={volume:true,macd:true};
+const plot=createPlot($('plot'),(tag,view)=>{
+  if(!visible() || !tag.action || view.state!=='ready')return;
+  const detail=alertDraft(view.symbol,tag.side,tag.id,tag.price,view.entry.closedAtMs);
+  window.dispatchEvent(new CustomEvent('trend-set-alert',{detail}));
+});
+const layers={volume:true,macd:true};
 const direction=side=>({long:'偏多',short:'偏空',neutral:'方向待明'})[side]||'数据不足';
 let latest;
 function redraw(){

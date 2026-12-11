@@ -1,5 +1,6 @@
 import {priceText} from './trend-view.mjs';
 import {chartWindow,zoomAt} from './chart-viewport.mjs';
+import {levelsFor,createLabels} from './chart-levels.mjs';
 
 const ns='http://www.w3.org/2000/svg';
 const tone=b=>b.close>b.open?'up':b.close<b.open?'down':'muted';
@@ -33,12 +34,43 @@ export function layout(width,height,rows,layers,reserve=0,extra=[]) {
   const right=width-axis, step=(right-reserve-17)/Math.max(1,rows.length);
   const x=i=>pixel(9+(i+.5)*step);
   const y=p=>15+(high-p)/range*(main-30);
-  return {width,height,bottom,main,vol,macd,right,step,x,y,high,low,range};
+  return {width,height,bottom,main,vol,macd,right,step,x,y,high,low,range,reserve};
 }
 
-export function createPlot(root) {
+export function createPlot(root,activate) {
   const canvas=root.querySelector('svg'), readout=document.querySelector('#chart-readout');
-  const [grid,candles,indicators,last,legend,cursor]=Array.from({length:6},()=>svg(canvas,'g'));
+  const [grid,bands,candles,indicators,last,legend,cursor]=Array.from({length:7},()=>svg(canvas,'g'));
+  const labels=createLabels(root,tag=>activate(tag,current));
+  const side=document.querySelector('#chart-side');
+  let manual;
+  side.onchange=()=>{manual=side.value;draw(current,options,true);};
+  function plan(view){
+    const f=view.entry?.result.forecast;
+    const sides=['long','short'].filter(k=>f?.status==='ready'&&f.direction!=='neutral'&&f[k]?.status==='ready');
+    const key=sides.join('/')+f?.direction;
+    if(side.dataset.key!==key){
+      side.dataset.key=key;
+      side.replaceChildren(...sides.map(k=>new Option((k==='long'?'做多':'做空')+(k===f.direction?' · 主':' · 备选'),k)));
+    }
+    if(!sides.includes(manual))manual=undefined;
+    side.value=manual??f?.direction??'';
+    side.hidden=!sides.length || anchor!==null;
+    return levelsFor(view,manual,anchor!==null);
+  }
+  function drawLevels(tags){
+    bands.replaceChildren();
+    const placed=labels(tags,geom);
+    if(!placed)return;
+    const {right,reserve,y}=geom, edge=right-reserve;
+    for(const tag of placed){
+      const stroke=tag.range?'var(--link)':tag.id==='stop'||tag.id==='resistance'?'var(--amber)':'var(--down)';
+      const at=tag.anchorY, left=Math.max(8,edge*.4);
+      if(tag.range)svg(bands,'rect',{x:left,width:edge-left,y:y(tag.range[1]),height:Math.max(1,y(tag.range[0])-y(tag.range[1])),fill:stroke,opacity:.14});
+      path(bands,'M'+left+' '+at+'H'+edge,stroke,{'stroke-dasharray':'4 3',opacity:.78});
+      path(bands,'M'+edge+' '+at+'L'+(edge+15)+' '+(tag.boxY+tag.height/2),stroke);
+      svg(bands,'circle',{cx:edge,cy:at,r:2,fill:stroke});
+    }
+  }
   const nodes=new Map();
   let current,geom,rows=[],values=[],hover,price;
   let anchor=null,countOverride,span,series=[],options,drag;
@@ -183,9 +215,10 @@ export function createPlot(root) {
   function draw(view,layers,force=false){
     options=layers;
     if(view.symbol!==current?.symbol || view.interval!==current?.interval){
-      hover=drag=anchor=null; countOverride=undefined;
+      hover=drag=anchor=null; countOverride=manual=undefined;
     }
-    const changed=force || view.entry!==current?.entry || view.bar!==current?.bar || view.symbol!==current?.symbol;
+    const changed=force || view.entry!==current?.entry || view.bar!==current?.bar || view.symbol!==current?.symbol ||
+      view.state!==current?.state || view.quote?.stale!==current?.quote?.stale;
     const refreshPrice=price!==view.quote;
     price=view.quote;
     current=view;
@@ -199,9 +232,11 @@ export function createPlot(root) {
     rows=series.slice(span.start,span.end);
     values=view.entry?.result.macd.slice(span.start,span.end)??[];
     canvas.setAttribute('visibility',rows.length?'visible':'hidden');
-    if(!rows.length){geom=null;read();return;}
-    geom=layout(root.clientWidth,root.clientHeight,rows,layers);
-    drawGrid();drawSeries();drawPrice();read();
+    const tags=plan(view);
+    if(!rows.length){geom=null;labels([]);read();return;}
+    const reserve=tags.length?Math.max(168,...tags.map(t=>(t.range?.map(priceText).join(' – ')??'').length*6.3+38)):0;
+    geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,tags.flatMap(t=>[t.price,...(t.range??[])]));
+    drawGrid();drawSeries();drawPrice();drawLevels(tags);read();
   }
   return {draw};
 }
