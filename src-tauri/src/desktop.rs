@@ -82,6 +82,7 @@ pub fn take_record_activation(state: tauri::State<'_, Activation>) -> Option<Rec
     state.0.lock().unwrap().take()
 }
 
+#[cfg(windows)]
 fn xml_text(value: &str) -> String {
     value
         .replace('&', "&amp;")
@@ -123,6 +124,17 @@ pub fn record_heading(
 }
 
 pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Result<(), String> {
+    #[cfg(windows)]
+    return notify_toast(app, record);
+    #[cfg(not(windows))]
+    return notify_system(app, record);
+}
+
+#[cfg(windows)]
+fn notify_toast(
+    app: &AppHandle,
+    record: &crypto_coin_tool::store::Trigger,
+) -> Result<(), String> {
     use crypto_coin_tool::quotes::format_price;
     use windows::{
         core::HSTRING,
@@ -182,6 +194,39 @@ pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Res
         Ok(false) => Err("Windows 当前已关闭应用通知".into()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// 非 Windows 平台走 Tauri 通知插件（macOS 使用系统 UNUserNotification）。
+/// 已知限制：点击通知只会激活应用，不携带 `identifier://record/` 深链参数。
+#[cfg(not(windows))]
+fn notify_system(
+    app: &AppHandle,
+    record: &crypto_coin_tool::store::Trigger,
+) -> Result<(), String> {
+    use crypto_coin_tool::quotes::format_price;
+    use tauri_plugin_notification::NotificationExt;
+    let direction = record_heading(record.kind, record.comparison, record.origin);
+    let title = format!(
+        "{} {direction} {} 已触发",
+        record.pair.base,
+        format_price(record.target)
+    );
+    let body = format!(
+        "触发价 {} {}{}",
+        format_price(record.price),
+        record.pair.quote,
+        if record.recovered {
+            " · 恢复后检测到"
+        } else {
+            ""
+        }
+    );
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

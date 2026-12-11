@@ -15,6 +15,7 @@ use tokio::sync::Notify;
 #[cfg(debug_assertions)]
 mod acceptance;
 mod desktop;
+#[cfg(windows)]
 mod taskbar_preview;
 mod updates;
 mod widget_window;
@@ -217,7 +218,7 @@ fn deliver_alerts(app: &tauri::AppHandle, records: &[Trigger]) {
         let delivery = match desktop::notify(app, item) {
             Ok(()) => crypto_coin_tool::store::Delivery::Sent,
             Err(error) => {
-                eprintln!("Windows 通知提交失败：{error}");
+                eprintln!("通知提交失败：{error}");
                 crypto_coin_tool::store::Delivery::Failed
             }
         };
@@ -269,6 +270,7 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
             let Some(window) = app.get_webview_window("main") else {
                 break;
             };
+            #[cfg(windows)]
             taskbar_preview::update(&window, &rows);
             let minimized = window.is_minimized().unwrap_or(true);
             if previous_minimized != Some(minimized)
@@ -299,13 +301,16 @@ fn main() {
         eprintln!("桌面验收脚本需要调试安装版。");
         std::process::exit(2);
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(desktop::Activation::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             desktop::queue_activation(app, args);
             desktop::restore_window(app)
         }))
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_plugin_notification::init());
+    builder
         .setup(|app| {
             app.manage(updates::Updates::new(app.handle())?);
             #[cfg(debug_assertions)]
@@ -331,9 +336,12 @@ fn main() {
             widget_window::setup(app)?;
             desktop::setup_tray(app)?;
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(windows)]
                 if let Err(error) = taskbar_preview::install(&window) {
                     eprintln!("无法启用任务栏报价缩略图：{error}");
                 }
+                #[cfg(not(windows))]
+                let _ = window;
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {

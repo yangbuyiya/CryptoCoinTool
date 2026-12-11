@@ -4,14 +4,14 @@
 
 <h1 align="center">刻度 TICK</h1>
 
-<p align="center"><strong>Windows 桌面加密货币行情小窗</strong><br>随时扫一眼自选，价格到位时收到提醒。</p>
+<p align="center"><strong>Windows / macOS 桌面加密货币行情小窗</strong><br>随时扫一眼自选，价格到位时收到提醒。</p>
 
 <p align="center">
   <strong>简体中文</strong> · <a href="README.en-US.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/yangbuyiya/Crypto-Coin-Tool/releases/latest"><strong>下载 Windows x64 安装包</strong></a> ·
+  <a href="https://github.com/yangbuyiya/Crypto-Coin-Tool/releases/latest"><strong>下载安装包（Windows / macOS）</strong></a> ·
   <a href="#功能特性">功能</a> · <a href="#界面预览">预览</a> ·
   <a href="#性能实测">性能</a> · <a href="#快速开始">快速开始</a>
 </p>
@@ -19,9 +19,9 @@
 ## 功能特性
 
 - **桌面看盘**。实时查看 Binance USDT 现货的最新价和 24 小时涨跌幅。支持置顶、拖动、缩放和独立调节背景不透明度。默认和紧凑预设分别为 312 × 180 和 280 × 140 逻辑像素。
-- **自选与任务栏**。搜索并添加交易对，拖动排序。第一项会显示在 Windows 任务栏，隐藏标签时可悬停查看报价。最小化后全部自选继续更新，点击任务栏或托盘可恢复同一个小窗。
-- **多档到价提醒**。同一交易对可设置多个买入价和止盈价。每档在每次启用后仅触发一次，Windows 通知可打开触发记录。行情过期时保留最后报价，暂停对应交易对的提醒判定。
-- **应用内更新**。在窗口设置查看版本和发布说明，下载并验证签名后确认安装。
+- **自选与任务栏（Windows）**。搜索并添加交易对，拖动排序。Windows 上第一项会显示在任务栏，隐藏标签时可悬停查看报价。最小化后全部自选继续更新，点击任务栏或托盘可恢复同一个小窗；macOS 上通过菜单栏托盘图标恢复。
+- **多档到价提醒**。同一交易对可设置多个买入价和止盈价。每档在每次启用后仅触发一次。行情过期时保留最后报价，暂停对应交易对的提醒判定。Windows 通知点击可打开触发记录；macOS 通知点击仅激活应用。
+- **应用内更新（Windows）**。在窗口设置查看版本和发布说明，下载并验证签名后确认安装。macOS 版请从发行页手动下载 DMG 更新。
 
 ## 界面预览
 
@@ -64,9 +64,10 @@
 
 ## 快速开始
 
-1. 下载并运行 Windows x64 的 `*-setup.exe`。[下载最新版本](https://github.com/yangbuyiya/Crypto-Coin-Tool/releases/latest)
-2. 点击顶部自选入口或按 `/` 添加币种。拖动排序手柄可更换任务栏显示的币种，按方向键也能排序。
-3. 点击行情行或铃铛设置提醒。点右上角「×」收起小窗，后台继续看盘和提醒。要结束后台监测，在设置或托盘菜单选择退出。
+1. 从[最新版本](https://github.com/yangbuyiya/Crypto-Coin-Tool/releases/latest)下载对应平台的安装包：Windows x64 的 `*-setup.exe`，或 macOS 的 `.dmg`（Apple Silicon 与 Intel Mac 各一份）。
+2. macOS 首次打开：DMG 未经 Apple 公证，按住 Control 点按应用图标选「打开」，或在终端执行 `xattr -cr "/Applications/Crypto Coin Tool.app"` 后再打开。
+3. 点击顶部自选入口或按 `/` 添加币种。拖动排序手柄可更换任务栏（Windows）显示的币种，按方向键也能排序。
+4. 点击行情行或铃铛设置提醒。点右上角「×」收起小窗，后台继续看盘和提醒。要结束后台监测，在设置或托盘菜单选择退出。
 
 已安装 `0.1.0` 的用户先手动覆盖安装一次，后续可在「窗口设置 → 版本更新」下载更高版本。
 
@@ -85,6 +86,16 @@ npm run build
 ```
 
 `npm run build` 默认将安装包写入 `src-tauri/target/release/bundle/nsis/`。
+
+macOS（需 Xcode Command Line Tools：`xcode-select --install`）：
+
+```bash
+npm ci
+npm run build -- --target aarch64-apple-darwin --bundles dmg   # Apple Silicon
+npm run build -- --target x86_64-apple-darwin --bundles dmg    # Intel Mac
+```
+
+DMG 输出在 `src-tauri/target/<target>/release/bundle/dmg/`。打 `v*` 标签或手动分派会触发 [macOS 构建工作流](.github/workflows/macos-release.yml)，把两个架构的 DMG 挂到同一发行页。
 
 双击项目根目录的 [build-exe.cmd](build-exe.cmd)，或运行 `npm run build:exe`，即可按锁文件安装依赖并生成 Windows x64 Release。构建日志会显示两个 EXE 的完整路径。以下路径相对于默认输出目录 `src-tauri/target/x86_64-pc-windows-msvc/release/`。
 

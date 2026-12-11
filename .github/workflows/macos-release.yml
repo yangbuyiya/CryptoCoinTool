@@ -1,0 +1,124 @@
+name: macOS Build and Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing stable tag to resume publishing. Leave blank to build a test DMG.
+        type: string
+        required: false
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: macOS Apple Silicon test DMG
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust and frontend dependencies
+        run: |
+          rustup update stable
+          rustup default stable
+          npm ci
+      - name: Build DMG (Apple Silicon)
+        run: npm run build -- --ci --target aarch64-apple-darwin --bundles dmg -- --locked
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tick-macos-aarch64-test
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  build:
+    name: macOS ${{ matrix.target }} release DMG
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 发布产物必须来自标签上的源码，而不是分派时的默认分支。
+          ref: ${{ inputs.release_tag || github.ref_name }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install Rust and frontend dependencies
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          npm ci
+      - name: Build DMG
+        run: npm run build -- --ci --target ${{ matrix.target }} --bundles dmg -- --locked
+      - name: Verify the DMG contains the app bundle
+        run: |
+          set -euo pipefail
+          dmg=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -n 1)
+          echo "DMG: $dmg"
+          hdiutil imageinfo "$dmg" > /dev/null
+          test -f "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Crypto Coin Tool.app/Contents/MacOS/crypto-coin-tool"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: tick-macos-${{ matrix.target }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  publish:
+    name: Attach macOS DMGs to the release
+    needs: build
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist/macos
+          pattern: tick-macos-*
+          merge-multiple: true
+      - name: Attach DMGs to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          gh auth status > /dev/null
+          # Windows 工作流负责创建并发布草稿；这里只把 DMG 挂上去，
+          # 若草稿尚未创建则等待重试，绝不主动发布或改 latest。
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if gh release view "$tag" --json isDraft > /dev/null 2>&1; then
+              break
+            fi
+            if [ "$attempt" -eq 12 ]; then
+              echo "Release $tag not found; creating a draft so the DMGs are not lost." >&2
+              gh release create "$tag" --verify-tag --draft --title "刻度 TICK $tag" --generate-notes
+              break
+            fi
+            echo "Draft release $tag not visible yet (attempt $attempt); retrying in 30s." >&2
+            sleep 30
+          done
+          gh release upload "$tag" dist/macos/*.dmg --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name'
+          for dmg in dist/macos/*.dmg; do
+            name="$(basename "$dmg")"
+            gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$name"
+          done
