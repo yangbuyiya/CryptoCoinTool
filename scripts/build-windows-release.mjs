@@ -75,9 +75,7 @@ try {
   requireRelease(signedComment.includes(`version:${version}`) && signedComment.includes(`file:${installer}`),
     'Tauri 签的版本或文件名与本次要发布的不一致。');
 
-  // Publish the same filename GitHub will expose for NSIS names with spaces.
-  const assetName = installer.replaceAll(' ', '.');
-  requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'Windows 发行资产名包含不支持的字符。');
+  const assetName = `CryptoCoinTool_${version}_x64-setup.exe`;
   const output = join(root, 'dist', 'windows-release');
   mkdirSync(output, { recursive: true });
   const copyAssets = directory => {

@@ -93,12 +93,8 @@ try {
     requireRelease(disks.length === 1, `发布目录里应恰好有一个 macOS ${dmgArch} DMG。`);
     const [disk] = disks;
 
-    // 与 Windows 相同处理：发行资产名去掉空格，避免 GitHub 下载地址被转义。
-    // 两个架构的更新产物本地名相同，必须加架构后缀，否则后者覆盖前者。
-    const assetName = artifact.replaceAll(' ', '.').replace('.app.tar.gz', `_${dmgArch}.app.tar.gz`);
-    requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'macOS 发行资产名包含不支持的字符。');
-    const diskName = disk.replaceAll(' ', '.');
-    requireRelease(/^[A-Za-z0-9_.-]+$/.test(diskName), 'macOS 发行资产名包含不支持的字符。');
+    const assetName = `CryptoCoinTool_${dmgArch}.app.tar.gz`;
+    const diskName = `CryptoCoinTool_${version}_${dmgArch}.dmg`;
     assets.push({
       target,
       platform: `darwin-${target.split('-')[0]}`,
