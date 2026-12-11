@@ -15,6 +15,11 @@
   const statuses = { enabled: '监测中', paused: '已暂停', triggered: '已触发' };
   const format = value => String(value).replace(/^(\d+)(.*)$/, (_, whole, fraction) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + fraction);
   const when = ms => new Date(ms).toLocaleString('sv-SE', { hour12: false }).slice(5,16);
+  function originText(origin){
+    if(!origin)return '';
+    const stamp=new Date(origin.closedAtMs).toISOString().slice(0,16).replace('T',' ');
+    return origin.interval+' 方案 · 收盘 '+stamp+' UTC';
+  }
   let pair, quote, editing, kind, confirmation, enabling, busy = false, revision = 0;
   let drafting;
 
@@ -97,6 +102,10 @@
         actions.append(button(rule.status === 'enabled' ? '暂停' : '启用', () => commit({type:'setEnabled',id:rule.id,enabled:rule.status !== 'enabled'},rule)));
         actions.append(button('删除', () => commit({type:'delete',id:rule.id})));
         row.append(title,tag,value,actions);
+        if(rule.origin){
+          const source=document.createElement('small');
+          source.className='rule-origin';source.textContent=originText(rule.origin);row.append(source);
+        }
         const match = rule.status === 'triggered' && records.find(record => record.ruleId === rule.id);
         if (match) {
           const note = document.createElement('small'); note.textContent = '触发价 ' + format(match.price) + ' · ' + when(match.timeMs); row.append(note);
@@ -118,6 +127,7 @@
     $('#editor-heading').textContent = (enabling ? '启用' : editing ? '编辑' : '新增')
       + (drafting ? drafting.title : editing?.origin ? ruleLabel(editing) : labels[kind]) + '档位';
     $('#editor-direction').textContent = '触发方向 ' + signOf[comparison()];
+    $('#editor-origin').textContent=originText(drafting?.origin??editing?.origin);
   }
   function openEditor(rule, enable = false) {
     drafting = undefined;
@@ -234,7 +244,12 @@
       if (record.delivery) detail.textContent += ' · ' + deliveryText[record.delivery];
       row.tabIndex = -1;
       if (container === history && row.dataset.record === activeRecord) row.setAttribute('aria-current','true');
-      row.append(label,time,detail); return row;
+      row.append(label,time,detail);
+      if(record.origin){
+        const source=document.createElement('small');
+        source.className='rule-origin';source.textContent=originText(record.origin);row.append(source);
+      }
+      return row;
     }));
   };
   async function refreshHistory() {

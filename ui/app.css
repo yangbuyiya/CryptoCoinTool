@@ -279,6 +279,8 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .tier[data-status="triggered"] .tier-status { background: var(--warning-surface); color: var(--amber); }
 .tier small { grid-column: 1/-1; color: var(--amber); font-size: 9px; }
 .tier-actions { display: flex; }
+#editor-origin:empty { display:none; }
+.tier .rule-origin, #editor-origin, #history .rule-origin { color:var(--muted); font:10px var(--mono); }
 .tier-actions button { color: var(--muted); font-size: 9px; }
 .outline-action { width: 100%; color: var(--link); border: 1px solid var(--blue); background: var(--link-surface); }
 .rules-links { display: flex; align-items: center; justify-content: space-between; margin: 5px 0; color: var(--dim); font-size: 9px; }
