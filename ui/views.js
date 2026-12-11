@@ -14,6 +14,11 @@
   }
 
   window.tickViews = {
+    setPanel(dialog, panel) {
+      if (dialog.dataset.panel === panel) return;
+      dialog.dataset.panel = panel;
+      if (stack.at(-1)?.dialog === dialog) reveal();
+    },
     open(dialog) {
       if (dialog.open) {
         const index = stack.findIndex(entry => entry.dialog === dialog);

@@ -13,7 +13,14 @@ struct QuoteGeometry {
 }
 
 #[derive(Default)]
-struct Panels(Mutex<Option<QuoteGeometry>>);
+struct Panels(Mutex<PanelState>);
+
+#[derive(Default)]
+struct PanelState {
+    home: Option<QuoteGeometry>,
+    chart: Option<QuoteGeometry>,
+    showing_chart: bool,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,6 +29,7 @@ pub enum Panel {
     Manage,
     Settings,
     Rules,
+    Chart,
     Editor,
     History,
 }
@@ -30,41 +38,72 @@ pub enum Panel {
 pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
     let panels = window.state::<Panels>();
     let mut saved = panels.0.lock().unwrap();
+    let current = QuoteGeometry {
+        position: window.outer_position()?,
+        size: window.inner_size()?,
+        scale: window.scale_factor()?,
+    };
+    if saved.showing_chart && !window.is_minimized()? && !window.is_maximized()? {
+        saved.chart = Some(current);
+    }
+    if saved.home.is_none() && matches!(panel, Panel::Quotes) {
+        return Ok(());
+    }
+    let home = *saved.home.get_or_insert(current);
+    let chart = matches!(panel, Panel::Chart);
+    let anchor = if chart {
+        saved.chart.unwrap_or(home)
+    } else {
+        home
+    };
     let target = match panel {
-        Panel::Quotes => {
-            if let Some(home) = *saved {
-                window.set_position(home.position)?;
-                window.set_size(home.size)?;
-                *saved = None;
-            }
-            return Ok(());
-        }
+        Panel::Quotes => home.logical(),
+        Panel::Chart => saved
+            .chart
+            .map(QuoteGeometry::logical)
+            .unwrap_or([800.0, 560.0]),
         Panel::Manage => [420.0, 340.0],
         Panel::Settings => [320.0, 260.0],
         Panel::Rules | Panel::History => [420.0, 388.0],
         Panel::Editor => [340.0, 300.0],
     };
-    let current = window.outer_position()?;
-    let inner = window.inner_size()?;
+    let inner = current.size;
     let outer = window.outer_size()?;
-    let scale = window.scale_factor()?;
-    let home = *saved.get_or_insert(QuoteGeometry {
-        position: current,
-        size: inner,
-        scale,
+    let monitors = window.available_monitors()?;
+    let preferred = monitors.iter().find(|m| {
+        contains_point(
+            [anchor.position.x, anchor.position.y],
+            [m.position().x, m.position().y],
+            [m.size().width, m.size().height],
+        )
     });
-    let monitor = window.current_monitor()?;
+    let monitor = preferred
+        .cloned()
+        .or(window.current_monitor()?)
+        .or(window.primary_monitor()?);
+    let scale = monitor.as_ref().map_or(current.scale, |m| m.scale_factor());
+    let minimum = if chart { [640., 460.] } else { [280., 140.] };
+    let mut min = tauri::LogicalSize::new(minimum[0], minimum[1]).to_physical::<u32>(scale);
     let mut size = tauri::LogicalSize::new(target[0], target[1]).to_physical::<u32>(scale);
+    window.set_min_size(None::<tauri::PhysicalSize<u32>>)?;
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
         let frame = [
             outer.width.saturating_sub(inner.width),
             outer.height.saturating_sub(inner.height),
         ];
-        size.width = size.width.min(area.size.width.saturating_sub(frame[0]));
-        size.height = size.height.min(area.size.height.saturating_sub(frame[1]));
+        min.width = min.width.min(area.size.width.saturating_sub(frame[0]));
+        min.height = min.height.min(area.size.height.saturating_sub(frame[1]));
+        size.width = size
+            .width
+            .max(min.width)
+            .min(area.size.width.saturating_sub(frame[0]));
+        size.height = size
+            .height
+            .max(min.height)
+            .min(area.size.height.saturating_sub(frame[1]));
         if let Some([x, y]) = fit_window(
-            [home.position.x, home.position.y],
+            [anchor.position.x, anchor.position.y],
             [size.width + frame[0], size.height + frame[1]],
             [area.position.x, area.position.y],
             [area.size.width, area.size.height],
@@ -73,7 +112,20 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
             window.set_position(PhysicalPosition::new(x, y))?;
         }
     }
-    window.set_size(size)
+    window.set_size(size)?;
+    window.set_min_size(Some(min))?;
+    saved.showing_chart = chart;
+    if matches!(panel, Panel::Quotes) {
+        saved.home = None;
+    }
+    Ok(())
+}
+
+impl QuoteGeometry {
+    fn logical(self) -> [f64; 2] {
+        let size = self.size.to_logical::<f64>(self.scale);
+        [size.width, size.height]
+    }
 }
 
 #[tauri::command]
@@ -87,7 +139,7 @@ pub fn set_quote_preset(
     }
     let panels = window.state::<Panels>();
     let mut panel = panels.0.lock().unwrap();
-    let home = panel.as_mut().ok_or("请从窗口设置选择尺寸")?;
+    let home = panel.home.as_mut().ok_or("请从窗口设置选择尺寸")?;
     let physical = tauri::LogicalSize::new(size[0], size[1]).to_physical::<u32>(home.scale);
     let mut placement = home.position;
     let monitors = window.available_monitors().map_err(|e| e.to_string())?;
@@ -187,7 +239,7 @@ pub fn exit_app(app: &tauri::AppHandle) {
 
 pub fn save_before_exit(app: &tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
-        let saved = *window.state::<Panels>().0.lock().unwrap();
+        let saved = window.state::<Panels>().0.lock().unwrap().home;
         if let Some(home) = saved {
             let logical = home.size.to_logical::<u32>(home.scale);
             let store = app.state::<Mutex<Store>>();
@@ -282,7 +334,8 @@ fn save_current_position(window: &WebviewWindow) {
 }
 
 fn persist_current_position(window: &WebviewWindow) -> Result<(), String> {
-    if window.state::<Panels>().0.lock().unwrap().is_some() || window.is_minimized().unwrap_or(true)
+    if window.state::<Panels>().0.lock().unwrap().home.is_some()
+        || window.is_minimized().unwrap_or(true)
     {
         return Ok(());
     }

@@ -37,12 +37,19 @@
       panel.textContent = '正在读取已收盘 K 线…';
     }
     $('#rule-heading').textContent = pair.base + ' / ' + pair.quote;
-    $('#rules-content').hidden = trend; $('.price-strip').hidden = trend; $('#trend-content').hidden = !trend;
-    $('#rules-tab').setAttribute('aria-pressed', String(!trend)); $('#trend-tab').setAttribute('aria-pressed', String(trend));
+    for (const name of ['rules','trend','chart']) {
+      $('#' + name + '-content').hidden = tab !== name;
+      $('#' + name + '-tab').setAttribute('aria-pressed', String(tab === name));
+    }
+    $('.price-strip').hidden = tab !== 'rules';
+    $('#chart-minimize').hidden = tab !== 'chart';
+    window.tickViews.setPanel(dialog, tab === 'chart' ? 'chart' : 'rules');
     syncTrend();
   }
   $('#rules-tab').onclick = () => selectTab('rules');
   $('#trend-tab').onclick = () => selectTab('trend');
+  $('#chart-tab').onclick = () => selectTab('chart');
+  $('#chart-minimize').onclick = () => invoke('control_window',{action:'minimize'});
   window.addEventListener('tick-panel-change', syncTrend);
 
   function button(label, fn) {

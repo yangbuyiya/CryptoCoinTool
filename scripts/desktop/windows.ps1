@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('monitors','notifications','action','usage','minimized')] [string]$Mode,
+    [ValidateSet('monitors','notifications','action','usage','minimized','chartSize')] [string]$Mode,
     [string]$Identity,
     [string]$Argument
 )
@@ -25,9 +25,37 @@ public static class MonitorDpi {
         [uint32]$x = 0
         [uint32]$y = 0
         if ([MonitorDpi]::GetDpiForMonitor($monitor,0,[ref]$x,[ref]$y) -ne 0) { throw 'Cannot read monitor DPI' }
-        [pscustomobject]@{scale = $x / 96; position = @($point.X,$point.Y)}
+        [pscustomobject]@{scale = $x / 96; position = @($point.X,$point.Y); area = @($area.Left,$area.Top,$area.Right,$area.Bottom)}
     }
     ConvertTo-Json -InputObject @($items) -Compress
+    return
+}
+if ($Mode -eq 'chartSize') {
+    $proc = Get-Process -Id ([int]$Argument)
+    if ($proc.ProcessName -ne 'tick-chart-qa') { throw 'Expected isolated chart process' }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class ChartQA {
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr w);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out Rect r);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w, out Rect r);
+    struct Rect { public int left,top,right,bottom; }
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr w,int index);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w, IntPtr z,int x,int y,int width,int height,uint flags);
+    public static bool Resize(IntPtr w) {
+        SetThreadDpiAwarenessContext(new IntPtr(-4));
+        int dpi = (int)GetDpiForWindow(w);
+        Rect outer, inner;
+        if (dpi==0 || !GetWindowRect(w,out outer) || !GetClientRect(w,out inner) ||
+            !SetWindowPos(w, IntPtr.Zero,0,0,640*dpi/96+outer.right-outer.left-inner.right,
+                460*dpi/96+outer.bottom-outer.top-inner.bottom,22)) throw new Exception("Resize failed");
+        return (GetWindowLong(w,-20) & 8) != 0;
+    }
+}
+'@
+    [ChartQA]::Resize($proc.MainWindowHandle) | ConvertTo-Json
     return
 }
 if ($Mode -in @('minimized','usage') -and [int]$Argument -le 0) { throw 'A desktop process ID is required' }

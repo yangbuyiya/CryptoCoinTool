@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {withDesktop,until} from './session.mjs';
+import {windows} from './trend-check.mjs';
+
+const exe = resolve('src-tauri/target/debug/tick-chart-qa.exe');
+const monitors = windows('monitors');
+const bounds = app => app.evaluate('[screenX,screenY,innerWidth,innerHeight,devicePixelRatio]');
+const expectSize = (app,w,h) => until(()=>app.evaluate('innerWidth==='+w+' && innerHeight==='+h),w+'×'+h);
+for (const [width,height,scale] of [[312,180,1],[280,140,2],[376,216,1]]) {
+  const monitor = monitors.find(m=>m.scale===scale);
+  assert.ok(monitor, '缺少缩放 '+scale+' 的显示器');
+  const profile = await mkdtemp(join(tmpdir(),'tick-chart-window-'));
+  const settings = join(profile,'settings.json');
+  const [,,right,bottom] = monitor.area;
+  const position = [right-width*scale-48,bottom-height*scale-48];
+  const config = {version:2,watchlist:['BTC','ETH','SOL'].map(base=>({exchange:'binance',base,symbol:base+'USDT',quote:'USDT'})),
+    rules:[],history:[],nextRuleId:1,window:{size:[width,height],position,opacity:72,alwaysOnTop:true}};
+  await writeFile(settings,JSON.stringify(config));
+  const env = {CRYPTO_COIN_TOOL_DEMO:'1',CRYPTO_COIN_TOOL_TEST_CONFIG:settings};
+  let home;
+  await withDesktop(exe,profile,env,async app=>{
+    await expectSize(app,width,height);
+    home = await bounds(app);
+    assert.equal(home.at(-1),scale);
+    await app.click('[data-symbol=ETHUSDT] .quote-row');
+    await expectSize(app,420,388);
+    assert.equal(await app.evaluate("document.querySelector('#rules-tab').ariaPressed"),'true');
+    await app.click('#chart-tab');
+    await expectSize(app,800,560);
+    assert.equal(await app.evaluate("document.querySelector('#rule-heading').textContent"),'ETH / USDT');
+    assert.equal(await app.evaluate("getComputedStyle(document.querySelector('#rule-dialog'),'::before').opacity"),'0.72');
+    assert.equal(windows('chartSize','',String(app.pid)),true);
+    console.log('缩放后',await bounds(app));
+    await expectSize(app,640,460);
+    await app.click('#trend-tab');
+    await expectSize(app,420,388);
+    await app.click('#rule-dialog [data-close]');
+    await expectSize(app,width,height);
+    assert.deepEqual(await bounds(app),home);
+    await app.click('[data-symbol=ETHUSDT] .quote-row');
+    await app.click('#chart-tab');
+    await expectSize(app,640,460);
+  });
+  const saved = JSON.parse(await readFile(settings,'utf8')).window;
+  assert.deepEqual(saved.size,[width,height]);
+  assert.deepEqual(saved.position,position);
+  assert.equal(saved.alwaysOnTop,true);
+  assert.equal(saved.opacity,72);
+  await withDesktop(exe,profile,env,async app=>{
+    await expectSize(app,width,height);
+    assert.deepEqual(await bounds(app),home);
+  });
+  console.log({home,position,restored:true});
+}
