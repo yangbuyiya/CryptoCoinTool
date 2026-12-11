@@ -40,6 +40,7 @@ pub(crate) async fn fetch(
     symbol: &str,
     after: Option<u64>,
     interval: Interval,
+    before: Option<u64>,
 ) -> Result<HourlyHistory, String> {
     let clock = client
         .get(format!("{rest}/time"))
@@ -52,6 +53,11 @@ pub(crate) async fn fetch(
         .await
         .map_err(network)?;
     let end = interval.floor(clock.server_time).ok_or("交易所时间无效")?;
+    let end = match before {
+        Some(at) if at <= end && interval.valid_close(at) && after.is_none() => at,
+        Some(_) => return Err("历史游标无效".into()),
+        None => end,
+    };
     let start = after
         .filter(|at| *at <= end && interval.valid_close(*at))
         .unwrap_or(0)
@@ -76,7 +82,11 @@ pub(crate) async fn fetch(
             .json::<Vec<Vec<Value>>>()
             .await
             .map_err(network)?;
-        normalize_interval(&rows, start, end, interval)?
+        if before.is_some() && rows.is_empty() {
+            (Vec::new(), None)
+        } else {
+            normalize_interval(&rows, start, end, interval)?
+        }
     };
     if after.is_some() && candles.first().is_some_and(|b| b.time * 1000 > start) {
         gap_before_ms = candles.first().map(|b| b.time * 1000);

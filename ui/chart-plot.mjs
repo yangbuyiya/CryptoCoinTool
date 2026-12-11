@@ -1,5 +1,6 @@
 import {priceText} from './trend-view.mjs';
-import {centerGeometry} from './generated/trend-engine.mjs';
+import {centerGeometry,analyzeHistory} from './generated/trend-engine.mjs';
+import {createPager} from './chart-history.mjs';
 import {chartWindow,zoomAt} from './chart-viewport.mjs';
 import {levelsFor,createLabels} from './chart-levels.mjs';
 
@@ -38,7 +39,7 @@ export function layout(width,height,rows,layers,reserve=0,extra=[]) {
   return {width,height,bottom,main,vol,macd,right,step,x,y,high,low,range,reserve};
 }
 
-export function createPlot(root,activate) {
+export function createPlot(root,activate,visible) {
   const canvas=root.querySelector('svg'), readout=document.querySelector('#chart-readout');
   const [grid,structures,bands,candles,indicators,last,legend,cursor]=Array.from({length:8},()=>svg(canvas,'g'));
   const clip=svg(svg(svg(canvas,'defs'),'clipPath',{id:'structure-clip'}),'rect');
@@ -107,20 +108,36 @@ export function createPlot(root,activate) {
   let current,geom,rows=[],values=[],hover,price;
   let anchor=null,countOverride,span,series=[],options,drag;
   const history=document.querySelector('#chart-back');
+  const older=document.createElement('button');
+  older.id='chart-older';older.hidden=true;root.append(older);
+  const pager=createPager({visible,analyze:analyzeHistory,
+    load:args=>window.__TAURI__.core.invoke('hourly_history',args),
+    changed:()=>{
+      if(!pager.state?.busy)drag=null;
+      draw(current,options,true);
+    }});
+  older.onclick=()=>pager.older(current);
+  function seek(index){
+    const follow=index===series.length && !pager.state?.trimmed;
+    if(follow)pager.reset();
+    anchor=follow?null:series[index-1]?.time??null;
+  }
   function move(end){
     const index=Math.max(span.end-span.start,Math.min(series.length,end));
-    anchor=index===series.length?null:series[index-1]?.time??null;
+    seek(index);
     hover=null;
     draw(current,options,true);
+    if(anchor!==null && span.start===0 && !pager.state?.error) pager.older(current);
   }
   function zoom(factor,fraction=1){
     if(!geom || !series.length)return;
     const next=zoomAt(span,factor,fraction,series.length);
     countOverride=next.count;
-    anchor=next.end===series.length?null:series[next.end-1].time;
+    seek(next.end);
     draw(current,options,true);
   }
   function reset(){
+    pager.reset();
     anchor=null; countOverride=undefined; hover=null; drag=null;
     if(current) draw(current,options,true);
   }
@@ -247,6 +264,7 @@ export function createPlot(root,activate) {
   function draw(view,layers,force=false){
     options=layers;
     if(view.symbol!==current?.symbol || view.interval!==current?.interval){
+      pager.reset();
       hover=drag=anchor=null; countOverride=manual=undefined;
     }
     const changed=force || view.entry!==current?.entry || view.bar!==current?.bar || view.symbol!==current?.symbol ||
@@ -255,22 +273,31 @@ export function createPlot(root,activate) {
     price=view.quote;
     current=view;
     if(!changed){if(geom && refreshPrice)drawPrice();return;}
-    const all=view.entry?.candles??[];
-    const live=view.bar && view.entry && view.bar.time*1000===view.entry.closedAtMs;
+    const page=pager.state;
+    const buffered=page?.result && anchor!==null;
+    const all=buffered?page.candles:view.entry?.candles??[];
+    const analysis=buffered?page.result:view.entry?.result;
+    const live=!buffered && view.bar && view.entry && view.bar.time*1000===view.entry.closedAtMs;
     const count=countOverride??Math.max(10,Math.floor((root.clientWidth-90)/15));
     series=live?[...all,view.bar]:all;
     span=chartWindow(series,count,anchor);
     history.hidden=anchor===null;
+    older.hidden=anchor===null || (span.start>32 && !page?.error && !page?.busy);
+    older.disabled=Boolean(page?.busy||page?.end);
+    older.textContent=page?.busy?'加载中…':page?.error?'加载失败 · 重试':page?.end?'历史起点':'加载更早';
+    older.title=page?.error??'';
+    root.dataset.buffer=String(all.length);
     rows=series.slice(span.start,span.end);
-    values=view.entry?.result.macd.slice(span.start,span.end)??[];
+    values=analysis?.macd.slice(span.start,span.end)??[];
     canvas.setAttribute('visibility',rows.length?'visible':'hidden');
     const tags=plan(view);
     if(!rows.length){geom=null;labels([]);read();return;}
     const reserve=tags.length?Math.max(168,...tags.map(t=>(t.range?.map(priceText).join(' – ')??'').length*6.3+38)):0;
     geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,tags.flatMap(t=>[t.price,...(t.range??[])]));
-    drawGrid();drawStructures(view.entry.result);drawSeries();drawPrice();drawLevels(tags);read();
+    drawGrid();drawStructures(analysis);drawSeries();drawPrice();drawLevels(tags);read();
   }
-  return {draw,position:()=>({anchor,countOverride}),restore:position=>{
+  return {draw,position:()=>({anchor,countOverride,page:pager.state && {...pager.state,busy:false}}),restore:position=>{
+    pager.restore(position.page);
     ({anchor,countOverride}=position);
     hover=drag=null;
     if(current)draw(current,options,true);

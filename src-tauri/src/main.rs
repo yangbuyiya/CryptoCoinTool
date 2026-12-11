@@ -135,6 +135,7 @@ async fn hourly_history(
     market: tauri::State<'_, Arc<Market>>,
     symbol: String,
     after_close_ms: Option<u64>,
+    before_ms: Option<u64>,
     interval: Option<crypto_coin_tool::interval::Interval>,
 ) -> Result<crypto_coin_tool::candles::HourlyHistory, String> {
     market
@@ -142,6 +143,7 @@ async fn hourly_history(
             &symbol,
             after_close_ms,
             interval.unwrap_or(crypto_coin_tool::interval::Interval::Hour),
+            before_ms,
         )
         .await
 }

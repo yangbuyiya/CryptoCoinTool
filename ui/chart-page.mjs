@@ -22,7 +22,7 @@ const plot=createPlot($('plot'),(tag,view)=>{
   }
   const detail=alertDraft(view.symbol,tag.side,tag.id,tag.price,view.entry.closedAtMs,view.interval);
   window.dispatchEvent(new CustomEvent('trend-set-alert',{detail}));
-});
+},visible);
 const layers={};
 const menu=document.createElement('details');
 menu.id='chart-layers';

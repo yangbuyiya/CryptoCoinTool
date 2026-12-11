@@ -157,7 +157,7 @@ impl Market {
         symbol: &str,
         after_close_ms: Option<u64>,
     ) -> Result<crate::candles::HourlyHistory, String> {
-        self.history(symbol, after_close_ms, Interval::Hour).await
+        self.history(symbol, after_close_ms, Interval::Hour, None).await
     }
 
     pub async fn history(
@@ -165,6 +165,7 @@ impl Market {
         symbol: &str,
         after_close_ms: Option<u64>,
         interval: Interval,
+        before_ms: Option<u64>,
     ) -> Result<crate::candles::HourlyHistory, String> {
         if !self
             .subscriptions
@@ -185,10 +186,11 @@ impl Market {
                 .get_or_init(|| (now_ms() / HOUR_MS) * HOUR_MS - DEMO_EPOCH_OFFSET * HOUR_MS);
             let clock =
                 now_ms().saturating_add_signed(self.trend_clock_offset.load(Ordering::Relaxed));
-            if interval == Interval::Hour {
+            if interval == Interval::Hour && before_ms.is_none() {
                 return Ok(demo_history(symbol, after_close_ms, clock, epoch));
             }
             let end = interval.floor(clock).ok_or("模拟时间无效")?;
+            let end = before_ms.unwrap_or(end);
             let mut batch = demo_history(symbol, None, clock, epoch);
             batch.closed_at_ms = end;
             for (index, bar) in batch.candles.iter_mut().rev().enumerate() {
@@ -199,7 +201,7 @@ impl Market {
                 .retain(|bar| bar.time * 1000 >= after_close_ms.unwrap_or(0).max(1_503_014_400_000));
             return Ok(batch);
         }
-        crate::candles::fetch(&self.http, REST, symbol, after_close_ms, interval).await
+        crate::candles::fetch(&self.http, REST, symbol, after_close_ms, interval, before_ms).await
     }
 
     #[cfg(debug_assertions)]

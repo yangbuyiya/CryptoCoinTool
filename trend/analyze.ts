@@ -6,6 +6,12 @@ import { deriveHigherFromPrimary } from '../vendor/trend-workbench/higher-from-p
 import type { Candle, MarketData, Interval } from '../vendor/trend-workbench/market-types.ts';
 import {higherInterval,candleAvailableAt} from '../vendor/trend-workbench/timeframe-context.ts';
 
+export function analyzeHistory(bars:Candle[]){
+  const result=analyze(bars.map(bar=>({...bar,closed:true})),{penMode:'new',skipCalibration:true,skipTradePlans:true});
+  return {macd:result.macd,strokes:result.strokes,segments:result.segments,centers:result.centers,
+    strokeCenters:buildStrokeCenters(result.strokes),fractals:result.fractals,signals:result.signals};
+}
+
 export function analyzeHourly(symbol: string, bars: Candle[], closedAtMs: number, interval:Interval='1h', months:Candle[]=[]) {
   const candles = bars.map(bar => ({ ...bar, closed: true }));
   const data: MarketData = {

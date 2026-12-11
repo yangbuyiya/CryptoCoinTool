@@ -36,6 +36,7 @@
 [data-panel="rules"] #chart-back { display:none; }
 #chart-plot svg > g { pointer-events:none; }
 #chart-plot svg.dragging { cursor:grabbing; }
+#chart-older { position:absolute; top:3px; left:6px; padding:2px 7px; font-size:11px; color:var(--link); background:var(--raised); }
 #chart-side { align-self:center; font-size:11px; border-radius:4px; padding:2px; background:var(--raised); border:1px solid var(--edge); }
 [data-panel="rules"] #chart-side { display:none; }
 [data-panel="rules"] #chart-layers { display:none; }
