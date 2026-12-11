@@ -21,7 +21,8 @@ jobs:
   package:
     name: macOS Apple Silicon test DMG
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
-    runs-on: macos-latest
+    # macos-14 runner 已于 2026-11 退役；macos-15 为 arm64，与构建目标一致。
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -42,18 +43,17 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: macOS ${{ matrix.target }} release DMG
+    name: macOS signed release artifacts
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    runs-on: macos-15
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
           # 发布产物必须来自标签上的源码，而不是分派时的默认分支。
           ref: ${{ inputs.release_tag || github.ref_name }}
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -62,25 +62,48 @@ jobs:
         run: |
           rustup update stable
           rustup default stable
-          rustup target add ${{ matrix.target }}
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
           npm ci
-      - name: Build DMG
-        run: npm run build -- --ci --target ${{ matrix.target }} --bundles dmg -- --locked
-      - name: Verify the DMG contains the app bundle
+      - name: Verify the tag has not moved
         run: |
           set -euo pipefail
-          dmg=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -n 1)
-          echo "DMG: $dmg"
-          hdiutil imageinfo "$dmg" > /dev/null
-          test -f "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Crypto Coin Tool.app/Contents/MacOS/crypto-coin-tool"
+          remote="$(git ls-remote origin "refs/tags/$RELEASE_TAG" | awk '{print $1}')"
+          annotated="$(git ls-remote origin "refs/tags/$RELEASE_TAG^{}" | awk '{print $1}')"
+          expected="$(git rev-parse HEAD)"
+          if [ -n "$annotated" ]; then test "$annotated" = "$expected"; else test "$remote" = "$expected"; fi
+      - name: Generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -f "release-notes/${RELEASE_TAG}.md" ]; then
+            cp "release-notes/${RELEASE_TAG}.md" release-notes.md
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f "tag_name=$RELEASE_TAG" --jq '.body' > release-notes.md
+      - name: Build signed macOS updater artifacts and DMGs
+        env:
+          TICK_UPDATER_PUBLIC_KEY: ${{ vars.TICK_UPDATER_PUBLIC_KEY }}
+          TICK_UPDATER_MIRROR_ORIGIN: ${{ vars.TICK_UPDATER_MIRROR_ORIGIN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/build-macos-release.mjs "$RELEASE_TAG" release-notes.md
       - uses: actions/upload-artifact@v6
         with:
-          name: tick-macos-${{ matrix.target }}
-          path: src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          name: tick-macos-release
+          path: dist/macos-release/
+          if-no-files-found: error
+      - name: Export optional mirror files
+        if: vars.TICK_UPDATER_MIRROR_ORIGIN != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: tick-macos-mirror
+          path: dist/macos-mirror/
           if-no-files-found: error
 
   publish:
-    name: Attach macOS DMGs to the release
+    name: Merge darwin entries into the release manifest
     needs: build
     if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     permissions:
@@ -92,33 +115,77 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          path: dist/macos
-          pattern: tick-macos-*
-          merge-multiple: true
-      - name: Attach DMGs to the draft release
+          name: tick-macos-release
+          path: dist/macos-release
+      - name: Wait for the Windows manifest, then merge darwin entries
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
-          gh auth status > /dev/null
-          # Windows 工作流负责创建并发布草稿；这里只把 DMG 挂上去，
-          # 若草稿尚未创建则等待重试，绝不主动发布或改 latest。
-          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            if gh release view "$tag" --json isDraft > /dev/null 2>&1; then
-              break
+          # Windows 工作流拥有发行页与 latest.json 的发布权。这里等待它把
+          # windows-x86_64 条目上传到草稿（最长 40 分钟），再读取该 manifest
+          # 合并 darwin 条目，避免两侧互相覆盖；若 Windows 流程未运行则兜底
+          # 自行创建草稿。等待期间绝不创建或修改任何发行资产。
+          release_exists=false
+          for attempt in $(seq 1 40); do
+            if gh release view "$tag" --json tagName > /dev/null 2>&1; then
+              release_exists=true
+              if gh release download "$tag" --pattern latest.json --output live-latest.json --clobber 2> /dev/null; then
+                break
+              fi
             fi
-            if [ "$attempt" -eq 12 ]; then
-              echo "Release $tag not found; creating a draft so the DMGs are not lost." >&2
-              gh release create "$tag" --verify-tag --draft --title "刻度 TICK $tag" --generate-notes
-              break
-            fi
-            echo "Draft release $tag not visible yet (attempt $attempt); retrying in 30s." >&2
-            sleep 30
+            echo "Release manifest for $tag not visible yet (attempt $attempt/40); waiting 60s." >&2
+            sleep 60
           done
-          gh release upload "$tag" dist/macos/*.dmg --clobber
-          gh release view "$tag" --json assets --jq '.assets[].name'
-          for dmg in dist/macos/*.dmg; do
-            name="$(basename "$dmg")"
-            gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$name"
+          if [ "$release_exists" = "false" ]; then
+            echo "No existing release; creating a draft release." >&2
+            gh release create "$tag" --verify-tag --draft --title "刻度 TICK $tag" --generate-notes
+          fi
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const darwin = JSON.parse(fs.readFileSync("dist/macos-release/latest.json", "utf8"));
+          let live = {};
+          try { live = JSON.parse(fs.readFileSync("live-latest.json", "utf8")); } catch {}
+          if (live.version && live.version !== darwin.version) {
+            throw new Error(`Live manifest version ${live.version} differs from darwin manifest ${darwin.version}`);
+          }
+          const merged = { ...darwin, ...live, platforms: { ...live.platforms, ...darwin.platforms } };
+          for (const [platform, update] of Object.entries(merged.platforms)) {
+            if (!update || typeof update.url !== "string" || typeof update.signature !== "string") {
+              throw new Error(`Merged manifest platform is incomplete: ${platform}`);
+            }
+          }
+          fs.writeFileSync("merged-latest.json", `${JSON.stringify(merged, null, 2)}\n`);
+          console.log("Merged platforms:", Object.keys(merged.platforms).join(", "));
+          NODE
+          mv merged-latest.json dist/macos-release/latest.json
+      - name: Upload macOS assets and merged manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" dist/macos-release/* --clobber
+      - name: Verify macOS assets on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          for name in $(node -e '
+            const fs = require("node:fs");
+            for (const file of fs.readdirSync("dist/macos-release")) process.stdout.write(file + "\n");
+          '); do
+            printf '%s\n' "$assets" | grep -Fxq "$name" || { echo "Missing release asset: $name" >&2; exit 1; }
+          done
+          # 版本化下载地址必须可访问，签名文件随主资产一起发布。
+          node -e '
+            const manifest = JSON.parse(require("node:fs").readFileSync("dist/macos-release/latest.json", "utf8"));
+            for (const [platform, update] of Object.entries(manifest.platforms)) {
+              if (platform.startsWith("darwin-")) console.log(update.url);
+            }
+          ' | while read -r url; do
+            curl --fail --silent --show-error --location --head --retry 5 --retry-all-errors "$url" > /dev/null
+            curl --fail --silent --show-error --location --head --retry 5 --retry-all-errors "$url.sig" > /dev/null
           done

@@ -420,8 +420,14 @@ pub async fn apply_update(app: AppHandle, version: String) -> Result<Status, Str
             .map_err(|error| format!("无法保存窗口设置：{error}"))?;
         update.install(bytes).map_err(|error| {
             eprintln!("无法安装版本更新：{error}");
-            "无法启动 Windows 更新安装程序。请重试或打开发布页。".to_string()
-        })
+            "无法安装版本更新。请重试或打开发布页。".to_string()
+        })?;
+        // Windows 交给 NSIS 安装器后进程自然退出；macOS 已就地替换 .app，
+        // 需要立即重启载入新版本（restart 不返回）。
+        #[cfg(target_os = "macos")]
+        app.restart();
+        #[cfg(not(target_os = "macos"))]
+        Ok(())
     })
     .await
 }

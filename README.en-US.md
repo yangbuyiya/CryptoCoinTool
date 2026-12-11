@@ -21,7 +21,7 @@
 - **Desktop prices.** See live Binance USDT spot prices and 24-hour changes. Keep the window on top, move or resize it, and adjust its background opacity. The default and compact presets are 312 × 180 and 280 × 140 logical pixels.
 - **Watchlist and taskbar (Windows).** Search for pairs and drag to reorder them. On Windows the first pair appears on the taskbar; hover to see its quote when taskbar labels are hidden. All watched pairs continue to update while the widget is minimized. Click the taskbar or tray icon to restore it; on macOS use the menu bar tray icon.
 - **Price alerts at multiple levels.** Add several buy and take-profit thresholds per pair. Each rule triggers once per activation. When a quote goes stale, TICK keeps the last price visible and pauses evaluation for that pair. Windows notifications open the trigger history; on macOS clicking a notification only activates the app.
-- **In-app updates (Windows).** Check the version and release notes in Settings. Confirm installation after the download passes signature verification. On macOS, download DMG updates manually from the releases page.
+- **In-app updates.** Check the version and release notes in Settings. Confirm installation after the download passes signature verification. Windows hands off to the NSIS installer; on macOS TICK replaces the app bundle in place and restarts. The first macOS install still requires a manual DMG download (not Apple-notarized); later versions update in-app.
 
 ## Screenshots
 
@@ -65,7 +65,7 @@ Startup and quote times are ranges from three runs each. CPU and memory were sam
 ## Quick start
 
 1. Download the installer for your platform from [the latest release](https://github.com/yangbuyiya/Crypto-Coin-Tool/releases/latest): the Windows x64 `*-setup.exe`, or a macOS `.dmg` (one for Apple Silicon and one for Intel Macs).
-2. First launch on macOS: the DMG is not notarized. Control-click the app icon and choose **Open**, or run `xattr -cr "/Applications/Crypto Coin Tool.app"` in a terminal first.
+2. First install on macOS: the DMG is not notarized. Control-click the app icon and choose **Open**, or run `xattr -cr "/Applications/Crypto Coin Tool.app"` in a terminal first. Later versions can update in-app.
 3. Open the watchlist from the toolbar or press `/` to add a pair. Use the drag handle or arrow keys to reorder pairs and select the one shown on the taskbar (Windows).
 4. Click a quote or the bell to set an alert. **×** minimizes the widget and keeps quotes and alerts running. To stop monitoring, quit from Settings or the tray menu.
 
