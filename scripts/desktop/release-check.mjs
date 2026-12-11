@@ -10,6 +10,7 @@ import { priceText } from '../../ui/trend-view.mjs';
 
 const HOUR = 3_600_000;
 const [oldExe, newExe] = process.argv.slice(2);
+const chartQA = process.argv.includes('--chart-qa');
 assert.ok(oldExe && newExe, '请提供旧版、新版两个隔离安装程序的可执行文件路径');
 const bases = ['BTC','ETH','SOL'];
 const utc = ms => new Date(ms).toISOString().slice(0,16).replace('T',' ') + ' UTC';
@@ -79,7 +80,16 @@ async function measure(exe, identity, hasTrend) {
         const r=await quotes(); return r.length===3 && r.every(q=>q.price && !q.stale) && r;
       },'BTC、ETH、SOL 公网报价',60000);
       await until(async()=> (await quotes()).every((q,i)=>q.timeMs>first[i].timeMs && !q.stale),'三个币种再次收到有效报价',65000);
-      if(hasTrend){
+      if(chartQA){
+        for (const base of bases.slice(0,2)) {
+          await activate(app,'[data-symbol="'+base+'USDT"] .quote-row');
+          await activate(app,'#trend-tab');
+          await until(()=>app.evaluate("Boolean(document.querySelector('#trend-content .trend-time'))"),base+' 小时趋势',45000);
+          report.snapshots.push(await app.evaluate("document.querySelector('#trend-content .trend-time').textContent"));
+          await activate(app,'#rule-dialog [data-close]');
+          await closed(app);
+        }
+      } else if(hasTrend){
         await app.startCounts();
         assert.deepEqual(await app.counts(),{requests:0,calculations:0});
         for(const base of bases.slice(0,2)) report.snapshots.push(await verifyPair(app,base));
@@ -101,13 +111,14 @@ async function measure(exe, identity, hasTrend) {
       let from=windows('usage','',String(app.pid));
       for(let i=0;i<3;i++) {
         await delay(12500); const to=windows('usage','',String(app.pid));
+        assert.equal(windows('minimized','',String(app.pid)),true);
         const elapsed=to.ticks-from.ticks;
         report.intervals.push({seconds:+(elapsed/1e7).toFixed(2),oneCoreCpuPct:+((to.cpu-from.cpu)/elapsed*100).toFixed(2),
           processes:to.count,privateMiB:+(to.privateBytes/1048576).toFixed(1)});
         from=to;
       }
     });
-    if (hasTrend) {
+    if (hasTrend && !chartQA) {
       // A fresh process keeps navigation and profiling outside the timed samples.
       await withDesktop(resolve(exe),profile,{},async app=>{
         await until(()=>app.evaluate("Boolean(document.querySelector('[data-symbol=ETHUSDT] .quote-row'))"),'ETH 行情行');
@@ -131,5 +142,11 @@ async function measure(exe, identity, hasTrend) {
   console.log(JSON.stringify(report));
 }
 // A dash skips a completed installation when repeating one side of the comparison.
-if(oldExe!=='-') await measure(oldExe,'com.cryptocointool.desktop.tickqa',false);
-if(newExe!=='-') await measure(newExe,'com.cryptocointool.trendperf',true);
+if (chartQA) {
+  assert.equal(oldExe,'-');
+  assert.match(newExe, /[\\/]tick-chart-qa\.exe$/i);
+  await measure(newExe,'com.cryptocointool.chartqa',true);
+} else {
+  if(oldExe!=='-') await measure(oldExe,'com.cryptocointool.desktop.tickqa',false);
+  if(newExe!=='-') await measure(newExe,'com.cryptocointool.trendperf',true);
+}

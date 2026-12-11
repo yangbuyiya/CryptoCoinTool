@@ -1,5 +1,22 @@
 # 桌面验收记录
 
+## K 线看板 · Windows x64 基线 · 2026-12-11
+
+变更前代码 `311ac51`，Windows 11 26300，Rust / Cargo 1.100.0，Node 26.13.0，npm 11.20.0，Tauri CLI 2.13.0。各阶段使用同一隔离标识、同一工具链及以下命令。测试直接启动打包后的 Release 主程序，保留正式应用的实例和配置。安装包大小按 QA 标识的 NSIS 文件计算。
+
+```powershell
+npm run build -- --config scripts/desktop/chart-qa.json --bundles nsis -- --locked --offline
+node scripts/desktop/release-check.mjs - .\src-tauri\target\release\tick-chart-qa.exe --chart-qa
+```
+
+BTC、ETH、SOL 三币均收到首次与后续实时行情。依次打开 BTC、ETH 小时趋势并确认收盘时间（基线均为 06:00 UTC），返回小窗并最小化。Win32 确认最小化后预热 12.5 秒，累计应用和 WebView2 子进程的 CPU 时间，以单逻辑核计，内存取每段末尾私有工作集。
+
+| 版本 | NSIS 字节 | 各段秒数 | 进程数 | 单核 CPU | 私有工作集 MiB |
+| --- | ---: | --- | --- | --- | --- |
+| 变更前 | 3,136,880 | 14.60 / 14.96 / 14.84 | 7 / 7 / 7 | 1.50% / 0.21% / 1.16% | 133.9 / 133.9 / 130.8 |
+
+基线 SHA-256 为 `AF4B5550A8A619FC0FE356FE400E3D0055AD3368D1C2AB1556A5B7D753180C04`。300 KiB 增量目标对应 3,444,080 字节上限。
+
 ## Windows 一键更新 · 2026-12-11
 
 在 Windows 桌面会话使用独立应用标识、安装目录、配置和测试签名，从 `0.1.3` 升到 `0.1.4`。启动后，280 × 140 行情小窗直接显示两个版本。查看说明会打开设置，选择「稍后」会收起小窗提示，设置仍可发起更新。模拟清单不可用时，手动检查显示失败，恢复清单后重试成功。
