@@ -24,7 +24,7 @@ enum Stage {
     Current,
     Available(Box<Candidate>, Option<&'static str>),
     Downloading(Release, Progress),
-    Ready(Box<Candidate>, Vec<u8>),
+    InstallFailed(Box<Candidate>, Vec<u8>, String),
     Installing(Release),
     CheckFailed,
 }
@@ -60,10 +60,10 @@ enum Phase {
         #[serde(flatten)]
         progress: Progress,
     },
-    Ready {
+    InstallFailed {
         #[serde(flatten)]
         release: Release,
-        received: usize,
+        error: String,
     },
     Installing {
         #[serde(flatten)]
@@ -117,6 +117,18 @@ impl Updates {
         !self.config.pubkey.trim().is_empty() && !self.config.endpoints.is_empty()
     }
 
+    fn status<R: Runtime>(&self, app: &AppHandle<R>) -> Status {
+        Status {
+            current_version: app.package_info().version.to_string(),
+            enabled: self.enabled(),
+            phase: self.phase(),
+        }
+    }
+
+    fn emit_progress<R: Runtime>(&self, app: &AppHandle<R>) {
+        let _ = app.emit("update-progress", self.status(app));
+    }
+
     fn phase(&self) -> Phase {
         match &*self.stage.lock().unwrap() {
             Stage::Idle => Phase::Idle,
@@ -131,9 +143,9 @@ impl Updates {
                 release: release.clone(),
                 progress: *progress,
             },
-            Stage::Ready(candidate, bytes) => Phase::Ready {
+            Stage::InstallFailed(candidate, _, error) => Phase::InstallFailed {
                 release: Release::from(&candidate.update),
-                received: bytes.len(),
+                error: error.clone(),
             },
             Stage::Installing(release) => Phase::Installing {
                 release: release.clone(),
@@ -196,11 +208,7 @@ async fn check_sources(
 
 #[tauri::command]
 pub fn update_status(app: AppHandle, updates: State<'_, Updates>) -> Status {
-    Status {
-        current_version: app.package_info().version.to_string(),
-        enabled: updates.enabled(),
-        phase: updates.phase(),
-    }
+    updates.status(&app)
 }
 
 #[tauri::command]
@@ -233,7 +241,10 @@ pub async fn check_updates(app: AppHandle, silent: bool) -> Status {
         let started = updates.enabled()
             && !matches!(
                 *stage,
-                Stage::Checking | Stage::Downloading(..) | Stage::Ready(..) | Stage::Installing(..)
+                Stage::Checking
+                    | Stage::Downloading(..)
+                    | Stage::InstallFailed(..)
+                    | Stage::Installing(..)
             );
         if started {
             *stage = Stage::Checking;
@@ -255,10 +266,13 @@ pub async fn check_updates(app: AppHandle, silent: bool) -> Status {
             }
         };
     }
-    update_status(app.clone(), updates)
+    updates.status(&app)
 }
 
-async fn download(app: &AppHandle, update: &mut Update) -> tauri_plugin_updater::Result<Vec<u8>> {
+async fn download<R: Runtime>(
+    app: &AppHandle<R>,
+    update: &mut Update,
+) -> tauri_plugin_updater::Result<Vec<u8>> {
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     let updates = app.state::<Updates>();
     let mut last_event = None;
@@ -272,7 +286,7 @@ async fn download(app: &AppHandle, update: &mut Update) -> tauri_plugin_updater:
                 let now = Instant::now();
                 if last_event.is_none_or(|last| now - last >= Duration::from_millis(100)) {
                     last_event = Some(now);
-                    let _ = app.emit("update-progress", update_status(app.clone(), app.state()));
+                    updates.emit_progress(app);
                 }
             },
             || {},
@@ -280,8 +294,8 @@ async fn download(app: &AppHandle, update: &mut Update) -> tauri_plugin_updater:
         .await
 }
 
-async fn download_with_fallback(
-    app: &AppHandle,
+async fn download_with_fallback<R: Runtime>(
+    app: &AppHandle<R>,
     config: &Config,
     candidate: &mut Candidate,
 ) -> tauri_plugin_updater::Result<Vec<u8>> {
@@ -306,7 +320,7 @@ async fn download_with_fallback(
         if let Stage::Downloading(_, progress) = &mut *updates.stage.lock().unwrap() {
             *progress = Progress::default();
         }
-        let _ = app.emit("update-progress", update_status(app.clone(), updates));
+        updates.emit_progress(app);
         match download(app, &mut alternate).await {
             Ok(bytes) => {
                 *candidate = Candidate {
@@ -333,59 +347,72 @@ fn download_message(error: &Error) -> &'static str {
     }
 }
 
-#[tauri::command]
-pub async fn download_update(app: AppHandle) -> Result<Status, String> {
+async fn run_update<R: Runtime>(
+    app: &AppHandle<R>,
+    version: &str,
+    install: impl FnOnce(&Update, &[u8]) -> Result<(), String>,
+) -> Result<Status, String> {
     let updates = app.state::<Updates>();
-    let mut candidate = {
+    let (mut candidate, verified_bytes) = {
         let mut stage = updates.stage.lock().unwrap();
-        let Stage::Available(candidate, _) = &*stage else {
-            return Err("当前没有可下载的更新".into());
-        };
-        let downloading = Stage::Downloading(Release::from(&candidate.update), Progress::default());
-        let Stage::Available(candidate, _) = std::mem::replace(&mut *stage, downloading) else {
-            unreachable!();
-        };
-        candidate
-    };
-    let result = download_with_fallback(&app, &updates.config, &mut candidate).await;
-    *updates.stage.lock().unwrap() = match result {
-        Ok(bytes) => Stage::Ready(candidate, bytes),
-        Err(error) => {
-            eprintln!("无法下载版本更新：{error}");
-            Stage::Available(candidate, Some(download_message(&error)))
-        }
-    };
-    Ok(update_status(app.clone(), updates))
-}
-
-#[tauri::command(async)]
-pub fn install_update(app: AppHandle, version: String) -> Result<(), String> {
-    let updates = app.state::<Updates>();
-    let (candidate, bytes) = {
-        let mut stage = updates.stage.lock().unwrap();
-        let Stage::Ready(candidate, _) = &*stage else {
-            return Err("请先下载更新并通过签名验证".into());
+        let (candidate, retry_install) = match &*stage {
+            Stage::Available(candidate, _) => (candidate, false),
+            Stage::InstallFailed(candidate, ..) => (candidate, true),
+            Stage::Downloading(..) | Stage::Installing(..) => return Err("更新正在进行".into()),
+            _ => return Err("当前没有可安装的更新".into()),
         };
         if candidate.update.version != version {
-            return Err("待安装版本已变化，请重新确认".into());
+            return Err("可用版本已变化，请重新选择更新。".into());
         }
-        let installing = Stage::Installing(Release::from(&candidate.update));
-        let Stage::Ready(candidate, bytes) = std::mem::replace(&mut *stage, installing) else {
-            unreachable!();
+        let release = Release::from(&candidate.update);
+        let active = if retry_install {
+            Stage::Installing(release)
+        } else {
+            Stage::Downloading(release, Progress::default())
         };
-        (candidate, bytes)
+        match std::mem::replace(&mut *stage, active) {
+            Stage::Available(candidate, _) => (candidate, None),
+            Stage::InstallFailed(candidate, bytes, _) => (candidate, Some(bytes)),
+            _ => unreachable!(),
+        }
     };
-    let result = crate::widget_window::save_before_exit(&app)
-        .map_err(|error| format!("无法保存窗口设置：{error}"))
-        .and_then(|_| {
-            candidate.update.install(&bytes).map_err(|error| {
-                eprintln!("无法安装版本更新：{error}");
-                "无法启动 Windows 更新安装程序。请重试或打开发布页。".to_string()
-            })
-        });
-    // On Windows a successful installation handoff exits the current process.
-    *updates.stage.lock().unwrap() = Stage::Ready(candidate, bytes);
-    result
+    updates.emit_progress(app);
+
+    let bytes = match verified_bytes {
+        Some(bytes) => bytes,
+        None => match download_with_fallback(app, &updates.config, &mut candidate).await {
+            Ok(bytes) => {
+                *updates.stage.lock().unwrap() =
+                    Stage::Installing(Release::from(&candidate.update));
+                updates.emit_progress(app);
+                bytes
+            }
+            Err(error) => {
+                eprintln!("无法下载版本更新：{error}");
+                *updates.stage.lock().unwrap() =
+                    Stage::Available(candidate, Some(download_message(&error)));
+                return Ok(updates.status(app));
+            }
+        },
+    };
+    // A successful Windows handoff exits this process.
+    if let Err(error) = install(&candidate.update, &bytes) {
+        *updates.stage.lock().unwrap() = Stage::InstallFailed(candidate, bytes, error);
+    }
+    Ok(updates.status(app))
+}
+
+#[tauri::command]
+pub async fn apply_update(app: AppHandle, version: String) -> Result<Status, String> {
+    run_update(&app, &version, |update, bytes| {
+        crate::widget_window::save_before_exit(&app)
+            .map_err(|error| format!("无法保存窗口设置：{error}"))?;
+        update.install(bytes).map_err(|error| {
+            eprintln!("无法安装版本更新：{error}");
+            "无法启动 Windows 更新安装程序。请重试或打开发布页。".to_string()
+        })
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -394,6 +421,159 @@ mod tests {
     use serde_json::{json, Value};
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    // Tauri CLI signature for these fixture bytes, bound to version 0.1.1.
+    const PACKAGE: &str = "tick test package";
+    const PUBLIC_KEY: &str = concat!(
+        "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM0MjhFNDM3QTA4MUQ0RUEK",
+        "UldUcTFJR2dOK1FveE9aV3NMV2E1UDdkQ1prdVFkVzZCZWVHZzdWcFAzT1RSYS8xajJyeGt4UCsK"
+    );
+    const SIGNATURE: &str = concat!(
+        "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkK",
+        "UlVUcTFJR2dOK1FveENxbk8ySmU4Z2xEaGdNSkl6WFdGajQ0L2lOMUNnRlZINjljcndsOGF2eW9ESDRhbitzYjY5TmlDZ3JkNitrSGFHMFlGaGdjbmUrSkhFaksvUENDQ0F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTUxNzYxCWZpbGU6Zml4dHVyZS5leGUJdmVyc2lvbjowLjEuMQo2NU45NyswUEY1ajdBN0dvOXRkRzMvNWRxZ3ZYWktqQjdtbWw4QUZPektkdkduSUk1S2o0RlNxdkZxMmM5Sm0ycys1TVl5NFR1REVET3ExcjV6RTBBdz09Cg=="
+    );
+
+    #[tokio::test]
+    async fn one_click_verifies_version_and_signature_and_reuses_verified_bytes_after_failure() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = Url::parse(&format!(
+            "http://{}/latest.json",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let package_url = endpoint.join("fixture.exe").unwrap();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().plugins.0.insert(
+            "updater".into(),
+            json!({
+                "pubkey": PUBLIC_KEY,
+                "dangerousInsecureTransportProtocol": true,
+                "requireSignedVersion": true,
+                "endpoints": [endpoint.as_str()]
+            }),
+        );
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(context)
+            .unwrap();
+        app.manage(Updates::new(app.handle()).unwrap());
+        let updates = app.state::<Updates>();
+        let (requested, started) = tokio::sync::oneshot::channel();
+        let (allow_download, resume) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let mut requested = Some(requested);
+            let mut reply = |body: &str, length: usize, kind: &str| {
+                let (mut connection, _) = listener.accept().unwrap();
+                connection
+                    .set_read_timeout(Some(Duration::from_secs(4)))
+                    .unwrap();
+                let mut request = [0; 2048];
+                assert!(connection.read(&mut request).unwrap() > 0);
+                if kind == "held" {
+                    requested.take().unwrap().send(()).unwrap();
+                    resume.recv_timeout(Duration::from_secs(4)).unwrap();
+                }
+                write!(connection, "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}", if kind == "json" { "application/json" } else { "application/octet-stream" }).unwrap();
+            };
+            let manifest = |version| {
+                json!({
+                "version": version,
+                "platforms": {"windows-x86_64": {"url": package_url.as_str(), "signature": SIGNATURE}}
+            }).to_string()
+            };
+            let valid = manifest("0.1.1");
+            reply(&valid, valid.len(), "json");
+            reply("partial", PACKAGE.len(), "package");
+            reply("tampered package", "tampered package".len(), "package");
+            let wrong_version = manifest("0.1.2");
+            reply(&wrong_version, wrong_version.len(), "json");
+            reply(PACKAGE, PACKAGE.len(), "package");
+            reply(&valid, valid.len(), "json");
+            reply(PACKAGE, PACKAGE.len(), "held");
+        });
+
+        let available = || async {
+            let candidate = check_source(app.handle(), &updates.config, &endpoint)
+                .await
+                .unwrap()
+                .unwrap();
+            *updates.stage.lock().unwrap() = Stage::Available(
+                Box::new(Candidate {
+                    update: candidate,
+                    source: 0,
+                }),
+                None,
+            );
+        };
+        let unexpected_install =
+            |_: &Update, _: &[u8]| panic!("unverified package reached installation");
+        available().await;
+        assert!(run_update(app.handle(), "0.1.2", unexpected_install)
+            .await
+            .is_err());
+        let result = run_update(app.handle(), "0.1.1", unexpected_install)
+            .await
+            .unwrap();
+        assert!(matches!(
+            result.phase,
+            Phase::Available {
+                error: Some("下载更新失败。请重试或打开发布页。"),
+                ..
+            }
+        ));
+        let result = run_update(app.handle(), "0.1.1", unexpected_install)
+            .await
+            .unwrap();
+        assert!(matches!(
+            result.phase,
+            Phase::Available {
+                error: Some("安装包签名验证失败。请重试或打开发布页。"),
+                ..
+            }
+        ));
+
+        available().await;
+        let result = run_update(app.handle(), "0.1.2", unexpected_install)
+            .await
+            .unwrap();
+        assert!(matches!(
+            result.phase,
+            Phase::Available {
+                error: Some("安装包签名验证失败。请重试或打开发布页。"),
+                ..
+            }
+        ));
+
+        available().await;
+        let attempt = run_update(app.handle(), "0.1.1", |update, bytes| {
+            assert_eq!(update.version, "0.1.1");
+            assert_eq!(bytes, PACKAGE.as_bytes());
+            Err("fixture handoff failed".into())
+        });
+        let duplicate = async {
+            started.await.unwrap();
+            assert!(matches!(updates.phase(), Phase::Downloading { .. }));
+            assert!(run_update(app.handle(), "0.1.1", unexpected_install)
+                .await
+                .is_err());
+            allow_download.send(()).unwrap();
+        };
+        let (result, ()) = tokio::join!(attempt, duplicate);
+        assert!(
+            matches!(result.unwrap().phase, Phase::InstallFailed { ref error, .. } if error == "fixture handoff failed")
+        );
+        server.join().unwrap();
+        assert!(run_update(app.handle(), "0.1.2", unexpected_install)
+            .await
+            .is_err());
+        let result = run_update(app.handle(), "0.1.1", |_, bytes| {
+            assert_eq!(bytes, PACKAGE.as_bytes());
+            Ok(())
+        })
+        .await
+        .unwrap();
+        assert!(matches!(result.phase, Phase::Installing { .. }));
+    }
 
     #[tokio::test]
     async fn checks_manifests_with_the_tauri_updater() {

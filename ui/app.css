@@ -250,7 +250,6 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 #update-notes { max-height: 6em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 #update-transfer { display: flex; align-items: center; gap: 6px; font-size: 10px; }
 #update-progress { flex: 1; min-width: 0; accent-color: var(--link); }
-#confirm-update { margin-top: 5px; padding: 4px 7px; background: var(--raised); border-radius: 4px; }
 #open-settings[data-update]::after { content: ''; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
 
 .detail-head { flex: none; display: flex; align-items: center; gap: 12px; height: 39px; padding: 0 11px; background: var(--raised); user-select: none; }
