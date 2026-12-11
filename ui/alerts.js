@@ -52,6 +52,7 @@
     }
     $('.price-strip').hidden = tab !== 'rules';
     $('#chart-minimize').hidden = tab !== 'chart';
+    $('#chart-pair').hidden = tab !== 'chart';
     window.tickViews.setPanel(dialog, tab === 'chart' ? 'chart' : 'rules');
     syncTrend();
   }
@@ -180,16 +181,24 @@
     } catch (failure) { out.textContent = String(failure); }
     finally { busy = false; }
   }
-  async function showPair(selected) {
+  async function showPair(selected, next='rules') {
     pair = selected; error.textContent = '';
-    selectTab('rules');
+    selectTab(next);
+    if (next==='chart') syncChart();
     window.tickViews.open(dialog);
     const [pairs, rows] = await Promise.all([invoke('list_watchlist'),invoke('quote_snapshot')]);
     if (pair !== selected) return;
     select.replaceChildren(...pairs.map(p => new Option(p.base + ' / ' + p.quote, p.symbol)));
+    $('#chart-pair').replaceChildren(...pairs.map(p => new Option(p.base + ' / ' + p.quote, p.symbol)));
+    $('#chart-pair').value = pair.symbol;
     select.value = pair.symbol; showQuote(rows); await refreshRules();
   }
   window.addEventListener('edit-alerts', event => showPair(event.detail).catch(f => { error.textContent = String(f); }));
+  $('#chart-pair').onchange = async event => {
+    const symbol = event.target.value;
+    const selected = (await invoke('list_watchlist')).find(p=>p.symbol===symbol);
+    if (selected && wantsChart() && $('#chart-pair').value===symbol) await showPair(selected,'chart');
+  };
   select.addEventListener('change', async () => {
     const selected = (await invoke('list_watchlist')).find(p => p.symbol === select.value);
     if (selected) showPair(selected).catch(f => { error.textContent = String(f); });

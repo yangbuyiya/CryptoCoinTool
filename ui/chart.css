@@ -31,6 +31,11 @@
 #chart-empty { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); pointer-events:none; }
 .chart-foot { height:26px; color:var(--muted); background:var(--footer); border-top:1px solid var(--line); justify-content:space-between; }
 #chart-direction { color:var(--text); }
+#chart-pair { background:var(--raised); border:1px solid var(--edge); border-radius:4px; align-self:center; padding:2px 5px; font-size:11px; }
+#chart-back { align-self:center; color:var(--amber); font-size:11px; }
+[data-panel="rules"] #chart-back { display:none; }
+#chart-plot svg > g { pointer-events:none; }
+#chart-plot svg.dragging { cursor:grabbing; }
 .chart-foot time { font:10px var(--mono); }
 @media(max-width:700px) {
   .chart-tools,#chart-readout,.chart-foot { padding-inline:8px; gap:6px; }

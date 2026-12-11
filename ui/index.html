@@ -111,6 +111,8 @@
       <button id="rules-tab" aria-pressed="true" aria-controls="rules-content">到价提醒</button>
       <button id="trend-tab" aria-pressed="false" aria-controls="trend-content">趋势分析</button>
       <button id="chart-tab" aria-pressed="false" aria-controls="chart-content">K 线看板</button>
+      <select id="chart-pair" aria-label="切换看板币种" hidden></select>
+      <span id="chart-back" hidden>查看历史</span>
       <button id="chart-minimize" class="text-button" hidden aria-label="最小化看板">—</button>
     </div>
     <div class="price-strip"><div><span>现价</span><strong id="rule-price">—</strong><span>USDT</span><span id="rule-change" class="quote-notice"></span></div><small id="rule-fresh"></small></div>
@@ -129,6 +131,9 @@
         <span class="chart-clock">距收盘 <time id="chart-countdown"></time></span>
         <button id="chart-volume" aria-pressed="true">成交量</button>
         <button id="chart-macd" aria-pressed="true">MACD</button>
+        <button id="chart-out" aria-label="缩小">−</button>
+        <button id="chart-in" aria-label="放大">＋</button>
+        <button id="chart-reset">回到最新</button>
       </div>
       <div class="chart-warning" hidden><span role="status"></span><button id="chart-retry" class="text-button">重试</button></div>
       <div id="chart-readout"></div>

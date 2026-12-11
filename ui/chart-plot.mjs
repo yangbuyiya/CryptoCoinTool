@@ -1,4 +1,5 @@
 import {priceText} from './trend-view.mjs';
+import {chartWindow,zoomAt} from './chart-viewport.mjs';
 
 const ns='http://www.w3.org/2000/svg';
 const tone=b=>b.close>b.open?'up':b.close<b.open?'down':'muted';
@@ -40,6 +41,41 @@ export function createPlot(root) {
   const [grid,candles,indicators,last,legend,cursor]=Array.from({length:6},()=>svg(canvas,'g'));
   const nodes=new Map();
   let current,geom,rows=[],values=[],hover,price;
+  let anchor=null,countOverride,span,series=[],options,drag;
+  const history=document.querySelector('#chart-back');
+  function move(end){
+    const index=Math.max(span.end-span.start,Math.min(series.length,end));
+    anchor=index===series.length?null:series[index-1]?.time??null;
+    hover=null;
+    draw(current,options,true);
+  }
+  function zoom(factor,fraction=1){
+    if(!geom || !series.length)return;
+    const next=zoomAt(span,factor,fraction,series.length);
+    countOverride=next.count;
+    anchor=next.end===series.length?null:series[next.end-1].time;
+    draw(current,options,true);
+  }
+  function reset(){
+    anchor=null; countOverride=undefined; hover=null; drag=null;
+    if(current) draw(current,options,true);
+  }
+  document.querySelector('#chart-reset').onclick=reset;
+  document.querySelector('#chart-in').onclick=()=>zoom(.8);
+  document.querySelector('#chart-out').onclick=()=>zoom(1.25);
+  canvas.ondblclick=reset;
+  canvas.addEventListener('wheel',e=>{
+    if(!geom)return;
+    e.preventDefault();
+    zoom(e.deltaY<0?.8:1.25,(e.offsetX-9)/(geom.step*rows.length));
+  },{passive:false});
+  canvas.onpointerdown=e=>{
+    if(!geom||e.button!==0)return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={x:e.clientX,end:span.end,step:geom.step};
+    canvas.classList.add('dragging');
+  };
+  canvas.onlostpointercapture=()=>{drag=null;canvas.classList.remove('dragging');};
   function drawGrid(){
     const {main,vol,bottom,right,x,y,high,range}=geom;
     grid.replaceChildren();
@@ -94,7 +130,7 @@ export function createPlot(root) {
   }
   function drawPrice(){
     last.replaceChildren();
-    if(!price?.price) return;
+    if(!price?.price || anchor!==null) return;
     const {right,width,y,main}=geom;
     const at=Math.max(9,Math.min(main-10,y(Number(price.price.replaceAll(',','')))));
     const fill=price.stale?'var(--dim)':price.negative?'var(--down)':'var(--up)';
@@ -134,12 +170,21 @@ export function createPlot(root) {
   let hoverY=0;
   canvas.onpointermove=e=>{
     if(!geom || !rows.length)return;
+    if(drag){
+      const delta=Math.round((e.clientX-drag.x)/drag.step);
+      if(span.end!==drag.end-delta)move(drag.end-delta);
+      return;
+    }
     const i=Math.round((e.offsetX-9)/geom.step-.5);
     hover=i<0||i>=rows.length||e.offsetY>geom.bottom?null:i;
     hoverY=e.offsetY;read();
   };
   canvas.onpointerleave=()=>{hover=null;read();};
   function draw(view,layers,force=false){
+    options=layers;
+    if(view.symbol!==current?.symbol || view.interval!==current?.interval){
+      hover=drag=anchor=null; countOverride=undefined;
+    }
     const changed=force || view.entry!==current?.entry || view.bar!==current?.bar || view.symbol!==current?.symbol;
     const refreshPrice=price!==view.quote;
     price=view.quote;
@@ -147,10 +192,12 @@ export function createPlot(root) {
     if(!changed){if(geom && refreshPrice)drawPrice();return;}
     const all=view.entry?.candles??[];
     const live=view.bar && view.entry && view.bar.time*1000===view.entry.closedAtMs;
-    const count=Math.max(10,Math.floor((root.clientWidth-90)/15));
-    const start=Math.max(0,all.length+(live?1:0)-count);
-    rows=all.slice(start); values=view.entry?.result.macd.slice(start)??[];
-    if(live)rows.push(view.bar);
+    const count=countOverride??Math.max(10,Math.floor((root.clientWidth-90)/15));
+    series=live?[...all,view.bar]:all;
+    span=chartWindow(series,count,anchor);
+    history.hidden=anchor===null;
+    rows=series.slice(span.start,span.end);
+    values=view.entry?.result.macd.slice(span.start,span.end)??[];
     canvas.setAttribute('visibility',rows.length?'visible':'hidden');
     if(!rows.length){geom=null;read();return;}
     geom=layout(root.clientWidth,root.clientHeight,rows,layers);
