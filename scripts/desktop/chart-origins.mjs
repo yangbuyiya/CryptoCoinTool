@@ -33,6 +33,13 @@ await withDesktop(exe,profile,env,async app=>{
     await until(()=>app.evaluate('innerWidth===800'),'保存');
   }
   initial=await rules(app);
+  await until(()=>app.evaluate("document.querySelectorAll('.chart-alerts > *').length===2"),'两档固定提醒');
+  const line=()=>app.evaluate("document.querySelector('[data-level=stop] strong')?.textContent");
+  const stop=await line();
+  await app.invoke('demo_trend_feed',{outage:false,clockMs:hour+53*60000});
+  await until(async()=> (await line()) && (await line())!==stop,'新收盘重算参考线');
+  assert.deepEqual(await app.evaluate("[...document.querySelectorAll('.chart-alerts > *')].map(el=>el.dataset.target).sort()"),['104','106']);
+  assert.deepEqual(await rules(app),initial);
   assert.deepEqual(initial.map(r=>[r.origin.interval,r.origin.closedAtMs]),[['1h',hour],['15m',hour+1800000]]);
   await app.click('#rules-tab');
   await until(()=>app.evaluate("document.querySelectorAll('#rules .rule-origin').length===2"),'两条来源');

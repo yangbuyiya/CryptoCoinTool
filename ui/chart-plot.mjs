@@ -2,6 +2,7 @@ import {priceText} from './trend-view.mjs';
 import {centerGeometry,analyzeHistory} from './generated/trend-engine.mjs';
 import {createPager} from './chart-history.mjs';
 import {shiftTime} from './interval.mjs';
+import {groupRules,alertLabels} from './chart-alerts.mjs';
 import {chartWindow,zoomAt} from './chart-viewport.mjs';
 import {levelsFor,createLabels} from './chart-levels.mjs';
 
@@ -92,6 +93,17 @@ export function createPlot(root,activate,visible) {
     }
   }
   const labels=createLabels(root,tag=>activate(tag,current));
+  let rules=[];
+  const fixed=alertLabels(root,id=>window.dispatchEvent(new CustomEvent('chart-edit-alert',{detail:{id,symbol:current.symbol}})));
+  const alertPaths=svg(canvas,'g');
+  function drawAlerts(groups){
+    alertPaths.replaceChildren();
+    for(const t of fixed(groups,geom)){
+      const at=t.anchorY;
+      path(alertPaths,'M6 '+at+'H'+(geom.right-geom.reserve),'var(--link)',{'stroke-width':1.25,opacity:.85});
+      if(t.boxY>at || t.boxY+21<at)path(alertPaths,'M6 '+at+'V'+(t.boxY+10),'var(--link)');
+    }
+  }
   const side=document.querySelector('#chart-side');
   let manual;
   side.onchange=()=>{manual=side.value;draw(current,options,true);};
@@ -312,12 +324,18 @@ export function createPlot(root,activate,visible) {
     values=analysis?.macd.slice(span.start,span.end)??[];
     canvas.setAttribute('visibility',rows.length?'visible':'hidden');
     const tags=plan(view);
-    if(!rows.length){geom=null;labels([]);read();return;}
+    if(!rows.length){geom=null;labels([]);drawAlerts([]);read();return;}
+    const groups=options.alerts && anchor===null?groupRules(view.symbol,rules):[];
     const reserve=tags.length?Math.max(168,...tags.map(t=>(t.range?.map(priceText).join(' – ')??'').length*6.3+38)):0;
-    geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,tags.flatMap(t=>[t.price,...(t.range??[])]));
+    geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,
+      [...groups.map(g=>g.price),...tags.flatMap(t=>[t.price,...(t.range??[])])]);
+    drawAlerts(groups);
     drawGrid();drawStructures(analysis);drawSeries();drawPrice();drawLevels(tags);drawTurns(analysis);read();
   }
-  return {draw,position:()=>({anchor,countOverride,page:pager.state && {...pager.state,busy:false}}),restore:position=>{
+  return {draw,rules:rows=>{
+    rules=rows;
+    if(current && visible())draw(current,options,true);
+  },position:()=>({anchor,countOverride,page:pager.state && {...pager.state,busy:false}}),restore:position=>{
     pager.restore(position.page);
     ({anchor,countOverride}=position);
     hover=drag=null;

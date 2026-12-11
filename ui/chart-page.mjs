@@ -41,7 +41,7 @@ function setLayer(key,value){
 }
 const preferences=native.core.invoke('chart_layers').then(prefs=>{
   Object.assign(layers,prefs);
-  for(const [key,name] of Object.entries({strokes:'笔',segments:'线段',centers:'笔 / 线段中枢',plans:'方案价位',volume:'成交量',macd:'MACD',signals:'历史信号 · 分型'})){
+  for(const [key,name] of Object.entries({strokes:'笔',segments:'线段',centers:'笔 / 线段中枢',plans:'方案价位',volume:'成交量',macd:'MACD',signals:'历史信号 · 分型',alerts:'监测中提醒'})){
     const row=document.createElement('label'),box=document.createElement('input');
     box.type='checkbox';box.name=key;box.checked=layers[key];
     box.onchange=()=>setLayer(key,box.checked);
@@ -79,6 +79,14 @@ dialog.addEventListener('close',clearFocus);
 window.addEventListener('tick-panel-change',()=>{if(panel.hidden)clearFocus();});
 const direction=side=>({long:'偏多',short:'偏空',neutral:'方向待明'})[side]||'数据不足';
 let latest;
+let rulesEpoch=0;
+async function refreshAlerts(){
+  if(!visible())return;
+  const id=++rulesEpoch,symbol=selected.symbol;
+  const rows=await native.core.invoke('list_rules',{symbol});
+  if(id===rulesEpoch && visible() && selected.symbol===symbol)plot.rules(rows);
+}
+window.addEventListener('chart-rules-changed',refreshAlerts);
 function redraw(){
   if (visible() && latest) plot.draw(latest,layers,true);
 }
@@ -126,6 +134,7 @@ async function sync(){
   if (revision!==id) return;
   if (!allowed || !visible()) return controller.hide();
   controller.show(selected.symbol,$('interval').value);
+  refreshAlerts();
   const rows=await native.core.invoke('quote_snapshot');
   if (id===revision) controller.quote(rows);
 }

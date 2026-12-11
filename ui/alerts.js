@@ -87,6 +87,7 @@
     const symbol = pair.symbol;
     const [rules, records] = await Promise.all([invoke('list_rules', {symbol}), invoke('alert_history')]);
     if (symbol !== pair?.symbol) return;
+    window.dispatchEvent(new Event('chart-rules-changed'));
     $('#rule-empty').hidden = rules.length > 0;
     list.replaceChildren();
     for (const ruleKind of Object.keys(labels)) {
@@ -153,6 +154,13 @@
     preview();
   }
   window.addEventListener('trend-set-alert', event => openDraft(event.detail));
+  window.addEventListener('chart-edit-alert',async ({detail})=>{
+    if(!wantsChart() || pair.symbol!==detail.symbol)return;
+    const rules=await invoke('list_rules',{symbol:detail.symbol});
+    const rule=rules.find(r=>r.id===detail.id && r.status==='enabled');
+    if(rule && wantsChart() && pair.symbol===detail.symbol)openEditor(rule);
+    else await refreshRules();
+  });
   function updateActions() {
     $('#cancel-rule').textContent = confirmation ? '返回修改' : '取消';
     $('#submit-rule').textContent = confirmation ? '仍然保存并触发' : '保存档位';
