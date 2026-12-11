@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 
 #[cfg(debug_assertions)]
 mod acceptance;
+mod chart_stream;
 mod desktop;
 #[cfg(windows)]
 mod taskbar_preview;
@@ -273,6 +274,9 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
             #[cfg(windows)]
             taskbar_preview::update(&window, &rows);
             let minimized = window.is_minimized().unwrap_or(true);
+            if minimized && previous_minimized != Some(true) {
+                app.state::<chart_stream::ChartStream>().stop();
+            }
             if previous_minimized != Some(minimized)
                 && window.emit("trend-minimized", minimized).is_ok()
             {
@@ -302,6 +306,7 @@ fn main() {
         std::process::exit(2);
     }
     let builder = tauri::Builder::default()
+        .manage(chart_stream::ChartStream::default())
         .manage(desktop::Activation::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             desktop::queue_activation(app, args);
@@ -366,6 +371,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_watchlist,
             hourly_history,
+            chart_stream::chart_subscription,
             search_pairs,
             edit_watchlist,
             quote_snapshot,
