@@ -56,14 +56,15 @@ fn demo_history(
         .step_by(HOUR_MS as usize)
         .map(|at| {
             let k = (at - epoch) / HOUR_MS;
-            let open = demo_value(k - 1);
-            let close = demo_value(k);
+            let scale = if symbol == "SHIBUSDT" { 1e-7 } else { 1. };
+            let open = demo_value(k - 1) * scale;
+            let close = demo_value(k) * scale;
             Candle {
                 time: at / 1000,
                 open,
                 close,
-                high: open.max(close) + 0.7 * DEMO_SCALE,
-                low: open.min(close) - 0.6 * DEMO_SCALE,
+                high: open.max(close) + 0.7 * DEMO_SCALE * scale,
+                low: open.min(close) - 0.6 * DEMO_SCALE * scale,
                 volume: (20 + k % 13) as f64,
             }
         })

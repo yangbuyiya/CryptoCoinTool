@@ -1,0 +1,42 @@
+#chart-content {
+  display:flex; flex-direction:column; padding:0; font-size:11px;
+  --chart-grid:color-mix(in srgb,var(--edge) 62%,transparent);
+  --fast:#598eff; --slow:#e7a13c;
+}
+[data-panel="chart"] .detail-head { height:34px; }
+.chart-tools,.chart-foot,.chart-warning,#chart-readout {
+  display:flex; gap:10px; align-items:center; flex:none; padding:0 12px;
+  white-space:nowrap; min-width:max-content;
+}
+.chart-tools { height:39px; border-bottom:1px solid var(--line); }
+.chart-tools button,.chart-tools select {
+  min-height:23px; font-size:11px; line-height:16px; padding:2px 7px; border-radius:4px;
+}
+.chart-tools button[aria-pressed=true] { border-color:transparent; color:var(--link); background:var(--link-surface); }
+#chart-price { font:600 17px var(--mono); letter-spacing:-.4px; }
+#chart-change { width:auto; padding-inline:6px; font-size:11px; }
+#chart-interval { border-left:1px solid var(--edge); padding-left:10px; }
+.chart-clock { margin-right:auto; color:var(--muted); }
+.chart-clock time { color:var(--text); font:11px var(--mono); }
+.chart-warning { color:var(--amber); background:var(--warning-surface); min-height:23px; min-width:0; white-space:normal; }
+#chart-retry { margin-left:auto; color:inherit; }
+#chart-readout { height:25px; font:11px var(--mono); gap:12px; color:var(--muted); }
+#chart-readout b { color:var(--text); font-weight:500; }
+#chart-readout [data-tone=up] b { color:var(--up); }
+#chart-readout [data-tone=down] b { color:var(--down); }
+#chart-readout em { color:var(--link); font-style:normal; }
+#chart-plot { position:relative; min-height:200px; min-width:460px; flex:1; user-select:none; }
+#chart-plot svg { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:none; }
+#chart-plot text { font:10px var(--mono); }
+#chart-empty { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); pointer-events:none; }
+.chart-foot { height:26px; color:var(--muted); background:var(--footer); border-top:1px solid var(--line); justify-content:space-between; }
+#chart-direction { color:var(--text); }
+.chart-foot time { font:10px var(--mono); }
+@media(max-width:700px) {
+  .chart-tools,#chart-readout,.chart-foot { padding-inline:8px; gap:6px; }
+  #chart-readout { font-size:10px; }
+  #chart-price { font-size:15px; }
+}
+@media(max-width:560px) {
+  .chart-clock,.chart-foot span:nth-child(2) { display:none; }
+}

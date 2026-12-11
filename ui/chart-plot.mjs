@@ -1,0 +1,160 @@
+import {priceText} from './trend-view.mjs';
+
+const ns='http://www.w3.org/2000/svg';
+const tone=b=>b.close>b.open?'up':b.close<b.open?'down':'muted';
+const utc=t=>new Date(t*1000).toISOString().slice(5,16).replace('T',' ');
+const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
+const color=b=>'var(--'+tone(b)+')';
+const pixel=n=>Math.round(n)+.5;
+const set=(node,attrs)=>{
+  for(const [k,v] of Object.entries(attrs)) if(node.getAttribute(k)!==String(v)) node.setAttribute(k,v);
+  return node;
+};
+function svg(parent,tag,attrs={}) {
+  const node=document.createElementNS(ns,tag);
+  parent.append(node);
+  return set(node,attrs);
+}
+function label(group,x,y,value,fill='var(--muted)',anchor='start') {
+  const text=svg(group,'text',{x,y,fill,'text-anchor':anchor});
+  text.textContent=value;
+  return text;
+}
+function path(group,d,stroke,attrs={}) {
+  return svg(group,'path',{d,stroke,fill:'none',...attrs});
+}
+export function layout(width,height,rows,layers,reserve=0,extra=[]) {
+  const bottom=height-22, vol=layers.volume?Math.round(bottom*.16):0, macd=layers.macd?Math.round(bottom*.23):0;
+  const main=bottom-vol-macd;
+  const low=Math.min(...rows.map(b=>b.low),...extra),high=Math.max(...rows.map(b=>b.high),...extra);
+  const range=high-low || Math.max(Math.abs(high)*.01,1e-12);
+  const axis=Math.max(82,Math.max(priceText(low).length,priceText(high).length)*6.4+16);
+  const right=width-axis, step=(right-reserve-17)/Math.max(1,rows.length);
+  const x=i=>pixel(9+(i+.5)*step);
+  const y=p=>15+(high-p)/range*(main-30);
+  return {width,height,bottom,main,vol,macd,right,step,x,y,high,low,range};
+}
+
+export function createPlot(root) {
+  const canvas=root.querySelector('svg'), readout=document.querySelector('#chart-readout');
+  const [grid,candles,indicators,last,legend,cursor]=Array.from({length:6},()=>svg(canvas,'g'));
+  const nodes=new Map();
+  let current,geom,rows=[],values=[],hover,price;
+  function drawGrid(){
+    const {main,vol,bottom,right,x,y,high,range}=geom;
+    grid.replaceChildren();
+    const ticks=Math.max(2,Math.floor(main/50));
+    for(let i=0;i<=ticks;i++){
+      const p=high-range*i/ticks, top=pixel(y(p));
+      path(grid,'M0 '+top+'H'+right,'var(--chart-grid)');
+      const digits=Math.max(0,Math.min(18,1-Math.floor(Math.log10(range/ticks))));
+      label(grid,right+6,top+3,p.toFixed(digits));
+    }
+    for(const edge of new Set([main,main+vol,bottom])) path(grid,'M0 '+pixel(edge)+'H'+right,'var(--edge)');
+    const stride=Math.max(1,Math.ceil(100/geom.step));
+    for(let i=0;i<rows.length;i+=stride){
+      path(grid,'M'+x(i)+' 0V'+bottom,'var(--chart-grid)');
+      if(x(i)+36<right)label(grid,Math.max(5,x(i)-32),bottom+15,utc(rows[i].time));
+    }
+    label(grid,right+6,bottom+15,'UTC');
+  }
+  function drawSeries(){
+    const {main,vol,bottom,right,macd,step,x,y}=geom;
+    const maxVolume=Math.max(...rows.map(b=>b.volume),1e-12);
+    const peak=Math.max(1e-15,...values.flatMap(v=>v?[Math.abs(v.hist),Math.abs(v.dif),Math.abs(v.dea)]:[]));
+    const zero=bottom-(macd-15)/2, scale=(macd-19)/2/peak;
+    const used=new Set();
+    const w=Math.max(1,Math.floor(step*.64));
+    rows.forEach((b,i)=>{
+      used.add(b.time);
+      let node=nodes.get(b.time);
+      if(!node){
+        const group=svg(candles,'g',{'data-time':b.time});
+        node={group,wick:svg(group,'path'),body:svg(group,'rect'),volume:svg(group,'rect'),hist:svg(group,'rect')};
+        nodes.set(b.time,node);
+      }
+      const paint=color(b),left=Math.round(x(i)-w/2);
+      set(node.wick,{stroke:paint,d:'M'+x(i)+' '+y(b.high)+'V'+y(b.low)});
+      set(node.body,{x:left,width:w,y:Math.min(y(b.open),y(b.close)),height:Math.max(1,Math.abs(y(b.open)-y(b.close))),fill:paint});
+      const vh=vol?Math.max(0,vol-18)*b.volume/maxVolume:0;
+      set(node.volume,{x:left,width:w,y:main+vol-vh,height:vh,fill:paint,opacity:.7});
+      const h=macd && values[i]?values[i].hist*scale:0;
+      set(node.hist,{x:left,width:w,y:zero-Math.max(h,0),height:Math.abs(h),fill:h>=0?'var(--up)':'var(--down)',opacity:.73});
+    });
+    for(const [time,node] of nodes) if(!used.has(time)){node.group.remove();nodes.delete(time);}
+    indicators.replaceChildren();
+    if(macd){
+      path(indicators,'M0 '+zero+'H'+right,'var(--edge)');
+      for(const [key,stroke] of [['dif','var(--fast)'],['dea','var(--slow)']]){
+        let d='';
+        values.forEach((v,i)=>{if(v)d+=(d?'L':'M')+x(i)+' '+(zero-v[key]*scale);});
+        if(d) path(indicators,d,stroke,{'stroke-width':1.25});
+      }
+    }
+  }
+  function drawPrice(){
+    last.replaceChildren();
+    if(!price?.price) return;
+    const {right,width,y,main}=geom;
+    const at=Math.max(9,Math.min(main-10,y(Number(price.price.replaceAll(',','')))));
+    const fill=price.stale?'var(--dim)':price.negative?'var(--down)':'var(--up)';
+    path(last,'M0 '+at+'H'+right,fill,{'stroke-dasharray':'3 4',opacity:.8});
+    svg(last,'rect',{x:right,y:at-9,width:width-right,height:18,fill,rx:2});
+    label(last,right+4,at+3,price.price,'white');
+  }
+  function read(){
+    cursor.replaceChildren();legend.replaceChildren();readout.replaceChildren();
+    if(!rows.length)return;
+    const {x,vol,macd,main,bottom,right}=geom;
+    const i=hover==null?rows.length-1:Math.min(rows.length-1,hover);
+    const b=rows[i], m=values[i];
+    if(hover!=null){
+      path(cursor,'M'+x(i)+' 0V'+bottom+' M0 '+hoverY+'H'+right,'var(--muted)',{'stroke-dasharray':'3 3'});
+      const at=Math.min(right-78,Math.max(0,x(i)-39));
+      svg(cursor,'rect',{x:at,y:bottom,width:78,height:20,fill:'var(--edge)',rx:3});
+      label(cursor,at+5,bottom+14,utc(b.time),'var(--text)');
+    }
+    readout.append(utc(b.time));
+    for(const [title,k] of [['开','open'],['高','high'],['低','low'],['收','close']]){
+      const span=document.createElement('span'),value=document.createElement('b');
+      span.dataset.tone=tone(b);value.textContent=priceText(b[k]);span.append(title+' ',value);readout.append(span);
+    }
+    if(b===current.bar){
+      const em=document.createElement('em');em.textContent=b.closed?'待确认':'形成中';readout.append(em);
+    }
+    if(vol) label(legend,10,main+13,'成交量  '+compact.format(b.volume),'var(--text)');
+    if(macd){
+      const top=main+vol+13;
+      label(legend,10,top,'MACD 12 26 9','var(--text)');
+      for(const [k,left,paint] of [['dif',104,'var(--fast)'],['dea',245,'var(--slow)'],['hist',386,'var(--muted)']]){
+        label(legend,left,top,k.toUpperCase()+' '+(m?Number(m[k].toPrecision(5)):'—'),paint);
+      }
+    }
+  }
+  let hoverY=0;
+  canvas.onpointermove=e=>{
+    if(!geom || !rows.length)return;
+    const i=Math.round((e.offsetX-9)/geom.step-.5);
+    hover=i<0||i>=rows.length||e.offsetY>geom.bottom?null:i;
+    hoverY=e.offsetY;read();
+  };
+  canvas.onpointerleave=()=>{hover=null;read();};
+  function draw(view,layers,force=false){
+    const changed=force || view.entry!==current?.entry || view.bar!==current?.bar || view.symbol!==current?.symbol;
+    const refreshPrice=price!==view.quote;
+    price=view.quote;
+    current=view;
+    if(!changed){if(geom && refreshPrice)drawPrice();return;}
+    const all=view.entry?.candles??[];
+    const live=view.bar && view.entry && view.bar.time*1000===view.entry.closedAtMs;
+    const count=Math.max(10,Math.floor((root.clientWidth-90)/15));
+    const start=Math.max(0,all.length+(live?1:0)-count);
+    rows=all.slice(start); values=view.entry?.result.macd.slice(start)??[];
+    if(live)rows.push(view.bar);
+    canvas.setAttribute('visibility',rows.length?'visible':'hidden');
+    if(!rows.length){geom=null;read();return;}
+    geom=layout(root.clientWidth,root.clientHeight,rows,layers);
+    drawGrid();drawSeries();drawPrice();read();
+  }
+  return {draw};
+}

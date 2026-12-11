@@ -152,6 +152,7 @@ pub fn chart_subscription(
 async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool) {
     let stream = window.state::<ChartStream>();
     if demo {
+        let scale = if symbol == "SHIBUSDT" { 1e-7 } else { 1. };
         loop {
             let now = now_ms();
             stream.publish(
@@ -160,11 +161,11 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool) {
                 Some(&Update {
                     time: now / HOUR * HOUR / 1000,
                     event_ms: now,
-                    open: 100.,
-                    close: 100.1,
-                    high: 100.3,
-                    low: 99.7,
-                    volume: (now % HOUR) as f64 / 1000.,
+                    open: 100. * scale,
+                    close: 100.1 * scale,
+                    high: 100.3 * scale,
+                    low: 99.7 * scale,
+                    volume: 30. * (now % HOUR) as f64 / HOUR as f64,
                     closed: false,
                 }),
             );

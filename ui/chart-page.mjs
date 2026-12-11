@@ -1,5 +1,6 @@
 import {snapshots} from './trend-page.mjs';
 import {createChartController,chartStatus,countdown} from './chart-controller.mjs';
+import {createPlot} from './chart-plot.mjs';
 
 const panel=document.querySelector('#chart-content');
 const native=window.__TAURI__;
@@ -7,18 +8,45 @@ const windowVisible=async()=>!(await native.window.getCurrentWindow().isMinimize
 let selected,minimized=false,revision=0;
 const visible=()=>Boolean(selected && !panel.hidden && !document.hidden && !minimized &&
   panel.closest('dialog').hasAttribute('data-active'));
-const status=document.createElement('span'), retry=document.createElement('button');
-status.setAttribute('role','status');
-retry.textContent='重试';
-panel.replaceChildren(status,retry);
+const css=document.createElement('link');
+css.rel='stylesheet';css.href='chart.css';document.head.append(css);
+const $=id=>document.getElementById('chart-'+id);
+const status=panel.querySelector('[role=status]'), retry=$('retry');
+const plot=createPlot($('plot')), layers={volume:true,macd:true};
+const direction=side=>({long:'偏多',short:'偏空',neutral:'方向待明'})[side]||'数据不足';
+let latest;
+function redraw(){
+  if (visible() && latest) plot.draw(latest,layers,true);
+}
+new ResizeObserver(redraw).observe($('plot'));
+for(const key of ['volume','macd']){
+  $(key).onclick=()=>{
+    layers[key]=!layers[key];
+    $(key).setAttribute('aria-pressed',String(layers[key]));
+    redraw();
+  };
+}
+function render(view){
+  const {quote,entry}=view, result=entry?.result;
+  $('price').textContent=quote?.price??'—';
+  $('change').textContent=quote?.change?.replace('-','−')??'待报价';
+  $('change').dataset.tone=quote?.stale||!parseFloat(quote?.change)?'neutral':quote.negative?'down':'up';
+  $('countdown').textContent=entry?countdown(view.now):'—';
+  status.textContent=chartStatus(view);
+  status.parentElement.hidden=!status.textContent;
+  retry.hidden=!['failed','stale'].includes(view.state);
+  $('empty').hidden=Boolean(entry);
+  $('empty').textContent=view.state==='failed'?'暂时无法显示 K 线':'正在获取行情…';
+  $('close').textContent=entry?'收盘 '+new Date(entry.closedAtMs).toISOString().slice(0,16).replace('T',' ')+' UTC':'';
+  $('direction').textContent=result?'1 小时 '+direction(result.count>=35 && result.forecast.direction)+'　4 小时 '+direction(result.higherDirection):'';
+  latest=view;
+  plot.draw(view,layers);
+}
 
 const controller=createChartController({
   store:snapshots, visible, windowVisible,
   subscribe:args=>native.core.invoke('chart_subscription',args),
-  render(view) {
-    status.textContent=[chartStatus(view),view.entry && '距收盘 '+countdown(view.now)].filter(Boolean).join(' · ');
-    retry.hidden=!['failed','stale'].includes(view.state);
-  },
+  render,
 });
 retry.onclick=controller.retry;
 const events=Promise.all([
