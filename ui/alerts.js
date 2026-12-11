@@ -57,6 +57,7 @@
     }
     $('.price-strip').hidden = tab !== 'rules';
     $('#chart-minimize').hidden = tab !== 'chart';
+    $('#chart-focus').hidden = tab !== 'chart';
     $('#chart-pair').hidden = tab !== 'chart';
     window.tickViews.setPanel(dialog, tab === 'chart' ? 'chart' : 'rules');
     syncTrend();

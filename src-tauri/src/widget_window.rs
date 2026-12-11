@@ -32,6 +32,7 @@ pub enum Panel {
     Settings,
     Rules,
     Chart,
+    Focus,
     Editor,
     History,
 }
@@ -51,28 +52,36 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
     let free_resize = window_settings(window.state()).free_resize;
     let panels = window.state::<Panels>();
     let mut saved = panels.0.lock().unwrap();
+    let maximized = window.is_maximized()?;
+    if saved.showing_chart && maximized {
+        if matches!(panel, Panel::Focus) {
+            return Ok(());
+        }
+        // Measure both frame and client in the restored state.
+        window.unmaximize()?;
+    }
     let current = QuoteGeometry {
         position: window.outer_position()?,
         size: window.inner_size()?,
         scale: window.scale_factor()?,
     };
-    if saved.showing_chart && !window.is_minimized()? && !window.is_maximized()? {
+    if saved.showing_chart && !window.is_minimized()? && !maximized {
         saved.chart = Some(current);
     }
     if saved.home.is_none() && matches!(panel, Panel::Quotes) {
         return Ok(());
     }
     let home = *saved.home.get_or_insert(current);
-    let chart = matches!(panel, Panel::Chart);
+    let chart = matches!(panel, Panel::Chart | Panel::Focus);
     let previous = match panel {
         Panel::Quotes => Some(home),
-        Panel::Chart => saved.chart,
+        Panel::Chart | Panel::Focus => saved.chart,
         _ => None,
     };
     let anchor = previous.unwrap_or(home);
     let target = match panel {
         Panel::Quotes => home.logical(),
-        Panel::Chart => previous
+        Panel::Chart | Panel::Focus => previous
             .map(QuoteGeometry::logical)
             .unwrap_or([800.0, 560.0]),
         Panel::Manage => [420.0, 340.0],
@@ -125,6 +134,11 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
             [area.size.width, area.size.height],
             true,
         ) {
+            // Shrink before moving near a monitor edge. Moving the previous
+            // large rectangle first can switch DPI on the adjacent display.
+            if maximized || current.size.width > size.width || current.size.height > size.height {
+                window.set_size(size)?;
+            }
             window.set_position(PhysicalPosition::new(x, y))?;
         }
     }
@@ -133,6 +147,9 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
         window.set_min_size(minimum)?;
     }
     saved.showing_chart = chart;
+    if matches!(panel, Panel::Focus) {
+        window.maximize()?;
+    }
     if matches!(panel, Panel::Quotes) {
         saved.home = None;
     }

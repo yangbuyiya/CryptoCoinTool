@@ -270,5 +270,9 @@ export function createPlot(root,activate) {
     geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,tags.flatMap(t=>[t.price,...(t.range??[])]));
     drawGrid();drawStructures(view.entry.result);drawSeries();drawPrice();drawLevels(tags);read();
   }
-  return {draw};
+  return {draw,position:()=>({anchor,countOverride}),restore:position=>{
+    ({anchor,countOverride}=position);
+    hover=drag=null;
+    if(current)draw(current,options,true);
+  }};
 }

@@ -35,6 +35,24 @@ for (const [width,height,scale] of [[312,180,1],[280,140,2],[376,216,1]]) {
     assert.equal(windows('chartSize','',String(app.pid)),true);
     console.log('缩放后',await bounds(app));
     await expectSize(app,640,460);
+    const escape=async()=>{
+      for(const type of ['keyDown','keyUp'])await app.command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    };
+    const maximized=()=>until(()=>app.evaluate('innerWidth>640 && innerHeight>460'),'专注最大化');
+    await until(()=>app.evaluate("!!document.querySelector('[data-level=stop]:enabled')"),'方案就绪');
+    await app.click('#chart-focus');await maximized();console.log('专注',await bounds(app));
+    await app.click('#chart-layers summary');await escape();
+    await until(()=>app.evaluate("!document.querySelector('#chart-layers').open"),'先关图层');
+    await maximized();
+    await app.click('[data-level=stop]');
+    await expectSize(app,340,300).catch(async e=>{console.log('编辑器',await bounds(app));throw e;});
+    await escape();await maximized();
+    await app.click('#chart-out');
+    await escape();await expectSize(app,640,460);
+    await escape();await expectSize(app,width,height);
+    assert.deepEqual(await bounds(app),home);
+    await app.click('[data-symbol=ETHUSDT] .quote-row');
+    await app.click('#chart-tab');await expectSize(app,640,460);
     await app.click('#trend-tab');
     await expectSize(app,420,388);
     await app.click('#rule-dialog [data-close]');
@@ -43,6 +61,7 @@ for (const [width,height,scale] of [[312,180,1],[280,140,2],[376,216,1]]) {
     await app.click('[data-symbol=ETHUSDT] .quote-row');
     await app.click('#chart-tab');
     await expectSize(app,640,460);
+    await app.click('#chart-focus');await maximized();
   });
   const saved = JSON.parse(await readFile(settings,'utf8')).window;
   assert.deepEqual(saved.size,[width,height]);

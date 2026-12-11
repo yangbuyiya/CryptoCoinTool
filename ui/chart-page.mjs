@@ -50,11 +50,33 @@ const preferences=native.core.invoke('chart_layers').then(prefs=>{
   }
 });
 document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.open=false;});
-document.addEventListener('keydown',e=>{
-  if(e.key==='Escape' && menu.open){
-    e.preventDefault();e.stopImmediatePropagation();menu.open=false;menu.firstChild.focus();
+const dialog=panel.closest('dialog');
+let normal,restorePosition;
+function focus(enabled){
+  if(enabled)normal={symbol:selected.symbol,interval:$('interval').value,position:plot.position()};
+  $('focus').textContent=enabled?'还原':'专注';
+  window.tickViews.chartFocus(dialog,enabled);
+  if(!enabled && normal){
+    const snapshot=normal;normal=null;
+    restorePosition=snapshot;
+    $('interval').value=snapshot.interval;
+    if(selected.symbol!==snapshot.symbol && [...$('pair').options].some(o=>o.value===snapshot.symbol)){
+      $('pair').value=snapshot.symbol;$('pair').dispatchEvent(new Event('change'));
+    }else if(latest?.interval!==snapshot.interval)sync();
+    else {plot.restore(snapshot.position);restorePosition=null;}
   }
-},true);
+}
+$('focus').onclick=()=>focus(!normal);
+dialog.addEventListener('cancel',e=>{
+  if(menu.open){
+    e.preventDefault();menu.open=false;menu.firstChild.focus();
+  }else if(normal){e.preventDefault();focus(false);}
+});
+function clearFocus(){
+  normal=restorePosition=null;dialog.removeAttribute('data-focus');$('focus').textContent='专注';
+}
+dialog.addEventListener('close',clearFocus);
+window.addEventListener('tick-panel-change',()=>{if(panel.hidden)clearFocus();});
 const direction=side=>({long:'偏多',short:'偏空',neutral:'方向待明'})[side]||'数据不足';
 let latest;
 function redraw(){
@@ -80,6 +102,9 @@ function render(view){
     '　'+(result.parent?intervals[result.parent]+' '+direction(result.higherDirection):'无更大周期'):'';
   latest=view;
   plot.draw(view,layers);
+  if(entry && restorePosition?.symbol===view.symbol && restorePosition.interval===view.interval){
+    plot.restore(restorePosition.position);restorePosition=null;
+  }
 }
 
 const controller=createChartController({
@@ -108,5 +133,5 @@ document.addEventListener('visibilitychange',sync);
 $('interval').onchange=()=>{controller.hide();sync();};
 window.addEventListener('tick-quotes',e=>controller.quote(e.detail));
 window.addEventListener('online',controller.retry);
-export function open(pair){selected=pair;return sync();}
-export function hide(){menu.open=false;selected=undefined;revision++;controller.hide();}
+export function open(pair){selected=pair;$('focus').disabled=false;return sync();}
+export function hide(){menu.open=false;$('focus').disabled=true;selected=undefined;revision++;controller.hide();}
