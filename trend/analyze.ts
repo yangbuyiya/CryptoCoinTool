@@ -18,6 +18,8 @@ export function analyzeHourly(symbol: string, bars: Candle[], closedAtMs: number
   });
   const forecast = buildForecast(candles, analysis, { ...context, asOf: closedAtMs / 1000 });
   return { symbol, closedAtMs, count: candles.length, higherCount: higher?.candles.length ?? 0,
+    macd: analysis.macd, strokes: analysis.strokes, segments: analysis.segments, centers: analysis.centers,
+    signals: analysis.signals, fractals: analysis.fractals,
     higherDirection: analysis.confluence?.higher.status === 'ready' ? analysis.confluence.higher.direction : null,
     higherCloseMs: higher ? (higher.candles.at(-1)!.time + 14400) * 1000 : null, forecast };
 }

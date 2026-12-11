@@ -1,13 +1,70 @@
 const HOUR = 3_600_000;
 const LIMIT = 800;
 
-// Each entry contains one symbol's contiguous 1h history and its last computed close.
-export function createTrendController({fetchHistory, calculate, render, visible, windowVisible,
-  now = Date.now, schedule = setTimeout, cancel = clearTimeout}) {
-  const cache = new Map();
-  let symbol, generation = 0, timer, inFlight = false, offset = 0;
+// One confirmed snapshot per pair/interval. Pending work belongs to its visible
+// subscribers, so changing tabs can reuse a fetch without reviving a hidden view.
+export function createSnapshotStore({fetchHistory, calculate, now = Date.now}) {
+  const cache = new Map(), pending = new Map();
+  let offset = 0;
   const exchangeNow = () => now() + offset;
-  const current = id => id === generation && symbol && visible();
+  const keyOf = (symbol, interval) => symbol + '/' + interval;
+  function peek(symbol, interval = '1h') {
+    const key = keyOf(symbol, interval), hit = cache.get(key);
+    if (hit) { cache.delete(key); cache.set(key,hit); }
+    return hit;
+  }
+  async function load(symbol, interval, active) {
+    const key = keyOf(symbol, interval), previous = peek(symbol, interval);
+    const after = previous?.result.gapBeforeMs ? undefined : previous?.closedAtMs;
+    const batch = await fetchHistory(symbol, after, interval);
+    if (!active()) return;
+    const {serverTimeMs,closedAtMs,gapBeforeMs} = batch;
+    if (batch.symbol !== symbol || !Number.isSafeInteger(closedAtMs) ||
+        !Number.isSafeInteger(serverTimeMs) || Math.floor(serverTimeMs / HOUR) * HOUR !== closedAtMs ||
+        (previous && closedAtMs < previous.closedAtMs)) throw Error('交易对或收盘时刻不匹配');
+    offset = serverTimeMs - now();
+    if (previous && closedAtMs === previous.closedAtMs) return previous;
+    const incremental = after !== undefined && !gapBeforeMs;
+    const first = batch.candles[0]?.time * 1000;
+    if (incremental && first !== Math.max(after, closedAtMs - LIMIT * HOUR)) {
+      throw Error('新收盘的 K 线尚不完整');
+    }
+    const candles = (incremental ? [...previous.candles, ...batch.candles] : batch.candles).slice(-LIMIT);
+    if (!candles.length || candles.some((c,i) => c.time * 1000 !== closedAtMs - (candles.length-i)*HOUR)) {
+      throw Error('收盘数据不连续，请重试');
+    }
+    const result = await calculate(symbol, candles, closedAtMs, active, interval);
+    if (!active() || !result) return;
+    if (gapBeforeMs) result.gapBeforeMs = gapBeforeMs;
+    const entry = {closedAtMs, candles, result};
+    cache.delete(key); cache.set(key, entry);
+    if (cache.size > 8) cache.delete(cache.keys().next().value);
+    return entry;
+  }
+  function read(symbol, interval, active, requiredClose = 0) {
+    const key = keyOf(symbol, interval);
+    const previous = peek(symbol, interval);
+    if (previous && previous.closedAtMs >= Math.max(requiredClose, Math.floor(exchangeNow()/HOUR)*HOUR)) {
+      return Promise.resolve(previous);
+    }
+    let job = pending.get(key);
+    if (!job) {
+      const subscribers = new Set([active]);
+      job = {subscribers};
+      pending.set(key, job);
+      job.promise = load(symbol, interval, () => [...subscribers].some(check=>check()))
+        .finally(()=>pending.delete(key));
+    } else job.subscribers.add(active);
+    return job.promise;
+  }
+  return {read, peek, exchangeNow};
+}
+
+export function createTrendController(options) {
+  const {render, visible, windowVisible, schedule = setTimeout, cancel = clearTimeout,
+    store = createSnapshotStore(options)} = options;
+  let symbol, generation = 0, timer, inFlight = false;
+  const current = id => id === generation && Boolean(symbol) && visible();
   function hide() {
     generation++;
     cancel(timer); timer = undefined; symbol = undefined; inFlight = false;
@@ -20,47 +77,22 @@ export function createTrendController({fetchHistory, calculate, render, visible,
     const id = generation;
     if (!current(id) || inFlight) return;
     cancel(timer);
-    const key = symbol, previous = cache.get(key);
-    const expected = Math.floor(exchangeNow() / HOUR) * HOUR;
-    if (previous && previous.closedAtMs >= expected) {
-      render({state:'ready', result:previous.result});
-      arm(id, previous.closedAtMs + HOUR - exchangeNow() + 300); return;
-    }
+    const key = symbol, previous = store.peek(key);
     inFlight = true;
     try {
-      // WebView visibility and native resize events can arrive after a close timer.
       if (windowVisible) {
         const visibleNow = await windowVisible();
         if (!current(id)) return;
         if (!visibleNow) { hide(); return; }
       }
-      render(previous ? {state:'stale', result:previous.result, message:'上次收盘分析 · 正在更新'} : {state:'loading'});
-      // Retry the full exchange history on the next close after a known gap.
-      const after = previous?.result.gapBeforeMs ? undefined : previous?.closedAtMs;
-      const batch = await fetchHistory(key, after);
-      if (!current(id)) return;
-      if (batch.symbol !== key || !Number.isSafeInteger(batch.closedAtMs) ||
-          Math.floor(batch.serverTimeMs / HOUR) * HOUR !== batch.closedAtMs ||
-          (previous && batch.closedAtMs < previous.closedAtMs)) throw Error('交易对或收盘时刻不匹配');
-      offset = batch.serverTimeMs - now();
-      let entry = previous;
-      if (!entry || batch.closedAtMs !== previous.closedAtMs) {
-        const first = batch.candles[0]?.time * 1000;
-        const incremental = after !== undefined && !batch.gapBeforeMs;
-        if (incremental && first !== Math.max(after, batch.closedAtMs - LIMIT * HOUR)) {
-          throw Error('新收盘的小时 K 线尚不完整');
-        }
-        const candles = incremental ? [...previous.candles, ...batch.candles].slice(-LIMIT) : batch.candles;
-        const result = await calculate(key, candles, batch.closedAtMs, () => Boolean(current(id)));
-        if (!current(id)) return;
-        if (!result) { hide(); return; }
-        if (batch.gapBeforeMs) result.gapBeforeMs = batch.gapBeforeMs;
-        entry = {closedAtMs:batch.closedAtMs, candles, result};
-        cache.delete(key); cache.set(key, entry);
-        if (cache.size > 8) cache.delete(cache.keys().next().value);
+      if (!previous || previous.closedAtMs + HOUR <= store.exchangeNow()) {
+        render(previous ? {state:'stale',result:previous.result,message:'上次收盘分析 · 正在更新'} : {state:'loading'});
       }
+      const entry = await store.read(key,'1h',()=>current(id));
+      if (!current(id)) return;
+      if (!entry) { hide(); return; }
       render({state:'ready', result:entry.result});
-      arm(id, entry.closedAtMs + HOUR - exchangeNow() + 300);
+      arm(id, entry.closedAtMs + HOUR - store.exchangeNow() + 300);
     } catch (error) {
       if (!current(id)) return;
       render({state:previous ? 'stale' : 'failed', result:previous?.result,

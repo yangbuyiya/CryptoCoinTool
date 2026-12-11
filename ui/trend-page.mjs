@@ -1,20 +1,23 @@
 import { renderTrend } from './trend-view.mjs';
-import { createTrendController } from './trend-controller.mjs';
+import { createSnapshotStore, createTrendController } from './trend-controller.mjs';
 
 const panel = document.querySelector('#trend-content');
 const native = window.__TAURI__;
 const currentWindow = native.window.getCurrentWindow();
 const windowVisible = async () => !(await currentWindow.isMinimized());
 let minimized = false, selected, initialized = false;
-const controller = createTrendController({
-  visible: () => Boolean(selected && !document.hidden && !minimized &&
-    !panel.hidden && panel.closest('dialog').hasAttribute('data-active')),
-  windowVisible,
+export const snapshots = createSnapshotStore({
   fetchHistory: (symbol, afterCloseMs) => native.core.invoke('hourly_history', {symbol, afterCloseMs}),
   calculate: async (symbol, bars, closedAtMs, active) => {
     const {analyzeHourly} = await import('./generated/trend-engine.mjs');
     if (await windowVisible() && active()) return analyzeHourly(symbol, bars, closedAtMs);
   },
+});
+const controller = createTrendController({
+  store: snapshots,
+  visible: () => Boolean(selected && !document.hidden && !minimized &&
+    !panel.hidden && panel.closest('dialog').hasAttribute('data-active')),
+  windowVisible,
   render: state => renderTrend(panel, state, controller.retry, draft =>
     window.dispatchEvent(new CustomEvent('trend-set-alert', {detail: draft}))),
 });
