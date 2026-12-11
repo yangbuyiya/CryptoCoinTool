@@ -99,6 +99,10 @@ impl Drop for Active {
 #[derive(Default)]
 pub struct ChartStream(Mutex<Option<Active>>);
 impl ChartStream {
+    #[cfg(debug_assertions)]
+    pub fn session(&self) -> Option<u64> {
+        self.0.lock().unwrap().as_ref().map(|a| a.session)
+    }
     fn cancel(&self, session: u64) {
         let mut current = self.0.lock().unwrap();
         if current.as_ref().is_some_and(|a| a.session == session) {
@@ -154,6 +158,9 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool) {
     if demo {
         let scale = if symbol == "SHIBUSDT" { 1e-7 } else { 1. };
         loop {
+            #[cfg(debug_assertions)]
+            let now = window.state::<Arc<Market>>().demo_clock();
+            #[cfg(not(debug_assertions))]
             let now = now_ms();
             stream.publish(
                 &window,

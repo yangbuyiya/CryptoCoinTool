@@ -93,7 +93,7 @@ export async function withDesktop(executable, profile, environment, run) {
       await command('Profiler.startPreciseCoverage',{callCount:true, detailed:false});
     }
     let engineName;
-    async function counts() {
+    async function counts(chart=false) {
       const {result} = await command('Profiler.takePreciseCoverage');
       const page = result.find(script => script.url.endsWith('/trend-page.mjs'));
       const engine = result.find(script => script.url.endsWith('/generated/trend-engine.mjs'));
@@ -101,7 +101,14 @@ export async function withDesktop(executable, profile, environment, run) {
         engineName = await evaluate("import('./generated/trend-engine.mjs').then(m=>m.analyzeHourly.name)");
       }
       const count = (script, name) => script?.functions.find(f => f.functionName === name)?.ranges[0].count ?? 0;
-      return {requests:count(page,'fetchHistory'), calculations:count(engine,engineName)};
+      const counters={requests:count(page,'fetchHistory'), calculations:count(engine,engineName)};
+      if (chart) {
+        const plot=result.find(script=>script.url.endsWith('/chart-plot.mjs'));
+        const controller=result.find(script=>script.url.endsWith('/chart-controller.mjs'));
+        counters.draws=count(plot,'draw');
+        counters.ticks=count(controller,'tick');
+      }
+      return counters;
     }
     async function stopCounts() { await command('Profiler.stopPreciseCoverage'); await command('Profiler.disable'); }
     await until(() => evaluate("Boolean(window.tickViews && document.querySelector('#watchlist'))"), '行情小窗');

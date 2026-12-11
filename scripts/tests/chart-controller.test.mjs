@@ -48,3 +48,16 @@ test('initial failure, short history, quote and stream outages recover independe
   h.show('BTC');await flush();h.stream(11*H,22,false,1);
   assert.equal(h.view.bar,undefined);assert.equal(h.view.symbol,'BTC');
 });
+test('two hidden closes produce no work and restore only the latest missing tail',async()=>{
+  const h=harness(); h.show();await flush();h.respond(11*H);await flush();
+  h.hide();const n=h.renders.length;
+  h.set(12*H+37*60000);h.stream(12*H,25);h.set(13*H+37*60000);await flush();
+  assert.deepEqual(h.subscriptions.map(s=>s.symbol),['ETH',null]);
+  assert.equal(h.renders.length,n);
+  assert.equal(h.requests.length,1);assert.equal(h.computes.length,1);
+  h.show();await flush();
+  assert.equal(h.requests[1].after,11*H);
+  h.respond(13*H,2);await flush();
+  assert.deepEqual(h.computes,[['ETH',11*H],['ETH',13*H]]);
+  assert.deepEqual(h.subscriptions.map(s=>s.symbol),['ETH',null,'ETH']);
+});

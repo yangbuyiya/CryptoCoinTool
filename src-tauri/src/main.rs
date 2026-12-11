@@ -182,6 +182,18 @@ fn demo_window_state(
     Ok((minimized, title))
 }
 
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn demo_chart_state(window: tauri::WebviewWindow, restore: bool) -> Result<Option<u64>, String> {
+    if !window.state::<Arc<Market>>().is_demo() {
+        return Err("仅模拟行情可读取看板订阅".into());
+    }
+    if restore {
+        desktop::restore_window(window.app_handle());
+    }
+    Ok(window.state::<chart_stream::ChartStream>().session())
+}
+
 fn handle_quote(
     app: &tauri::AppHandle,
     market: &Market,
@@ -379,6 +391,8 @@ fn main() {
             demo_quote,
             #[cfg(debug_assertions)]
             demo_trend_feed,
+            #[cfg(debug_assertions)]
+            demo_chart_state,
             demo_window_state,
             list_rules,
             edit_rule,

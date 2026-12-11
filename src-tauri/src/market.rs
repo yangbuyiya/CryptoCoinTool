@@ -201,6 +201,11 @@ impl Market {
         self.demo
     }
 
+    #[cfg(debug_assertions)]
+    pub fn demo_clock(&self) -> u64 {
+        now_ms().saturating_add_signed(self.trend_clock_offset.load(Ordering::Relaxed))
+    }
+
     pub fn connection(&self) -> Connection {
         *self.connection.lock().unwrap()
     }

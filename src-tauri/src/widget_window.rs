@@ -250,6 +250,7 @@ pub fn control_window(window: WebviewWindow, action: WindowAction) -> Result<(),
     match action {
         WindowAction::Minimize => {
             window.minimize().map_err(|error| error.to_string())?;
+            window.state::<crate::chart_stream::ChartStream>().stop();
             let _ = window.emit("trend-minimized", true);
             Ok(())
         }
@@ -340,6 +341,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         }
         WindowEvent::Resized(_) => {
             if let Ok(minimized) = moved_window.is_minimized() {
+                if minimized {
+                    moved_window.state::<crate::chart_stream::ChartStream>().stop();
+                }
                 let _ = moved_window.emit("trend-minimized", minimized);
             }
             positions.send_replace(());
