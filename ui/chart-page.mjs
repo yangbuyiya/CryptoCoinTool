@@ -41,7 +41,7 @@ function setLayer(key,value){
 }
 const preferences=native.core.invoke('chart_layers').then(prefs=>{
   Object.assign(layers,prefs);
-  for(const [key,name] of Object.entries({strokes:'笔',segments:'线段',centers:'笔 / 线段中枢',plans:'方案价位',volume:'成交量',macd:'MACD'})){
+  for(const [key,name] of Object.entries({strokes:'笔',segments:'线段',centers:'笔 / 线段中枢',plans:'方案价位',volume:'成交量',macd:'MACD',signals:'历史信号 · 分型'})){
     const row=document.createElement('label'),box=document.createElement('input');
     box.type='checkbox';box.name=key;box.checked=layers[key];
     box.onchange=()=>setLayer(key,box.checked);

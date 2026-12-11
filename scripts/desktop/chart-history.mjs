@@ -20,6 +20,9 @@ await withDesktop(exe,profile,env,async app=>{
   await app.click('#chart-tab');
   const stop=()=>app.evaluate("document.querySelector('[data-level=stop] strong')?.textContent");
   const initial=await until(stop,'首个止损');
+  assert.equal(await app.evaluate("document.querySelector('#chart-layers input[name=signals]').checked"),false);
+  await app.click('#chart-layers summary');await app.click('#chart-layers input[name=signals]');
+  await app.click('#chart-layers summary');
   for(let i=0;i<8;i++)await app.click('#chart-out');
   const measure=()=>app.evaluate(`(()=>{
     const root=document.querySelector('#chart-plot');
@@ -45,6 +48,7 @@ await withDesktop(exe,profile,env,async app=>{
     console.log(info);
   }
   assert.equal(await stop(),undefined);
+  assert.match(await app.evaluate("document.querySelector('[data-turn]').dataset.turn"),/极值 .*已确认 .* UTC/);
   assert.deepEqual(await app.invoke('alert_history'),[]);
   await app.click('#chart-reset');
   assert.equal(await stop(),initial);assert.equal((await measure()).buffer,800);

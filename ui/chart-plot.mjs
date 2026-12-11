@@ -1,6 +1,7 @@
 import {priceText} from './trend-view.mjs';
 import {centerGeometry,analyzeHistory} from './generated/trend-engine.mjs';
 import {createPager} from './chart-history.mjs';
+import {shiftTime} from './interval.mjs';
 import {chartWindow,zoomAt} from './chart-viewport.mjs';
 import {levelsFor,createLabels} from './chart-levels.mjs';
 
@@ -43,6 +44,24 @@ export function createPlot(root,activate,visible) {
   const canvas=root.querySelector('svg'), readout=document.querySelector('#chart-readout');
   const [grid,structures,bands,candles,indicators,last,legend,cursor]=Array.from({length:8},()=>svg(canvas,'g'));
   const clip=svg(svg(svg(canvas,'defs'),'clipPath',{id:'structure-clip'}),'rect');
+  const markers=svg(canvas,'g');
+  const signalNote=document.createElement('div');
+  signalNote.id='chart-signal';signalNote.hidden=true;root.append(signalNote);
+  const turns=new Map();
+  function drawTurns(result){
+    markers.replaceChildren();turns.clear();
+    if(!options.signals)return;
+    const stamp=ms=>new Date(ms).toISOString().slice(0,16).replace('T',' ');
+    for(const t of result.turns){
+      if(t.index<span.start || t.index>=span.end || t.confirmedAt>=span.end)continue;
+      const i=t.index-span.start,at=geom.x(i),y=geom.y(t.price)+(t.top?-5:5);
+      const close=shiftTime(series[t.confirmedAt].time*1000,current.interval);
+      const text=(t.top?'顶':'底')+'分型 · 极值 '+stamp(t.time*1000)+' · 已确认 '+stamp(close)+' UTC';
+      turns.set(i,text);
+      const h=t.top?-5:5;
+      svg(markers,'path',{'data-turn':text,d:'M'+at+' '+y+'l-3 '+h+'h6Z',fill:'var(--link)'});
+    }
+  }
   set(structures,{'clip-path':'url(#structure-clip)'});
   function drawStructures(result){
     structures.replaceChildren();
@@ -221,6 +240,8 @@ export function createPlot(root,activate,visible) {
   }
   function read(){
     cursor.replaceChildren();legend.replaceChildren();readout.replaceChildren();
+    signalNote.hidden=!rows.length || !turns.has(hover);
+    if(!signalNote.hidden)signalNote.textContent=turns.get(hover);
     if(!rows.length)return;
     const {x,vol,macd,main,bottom,right}=geom;
     const i=hover==null?rows.length-1:Math.min(rows.length-1,hover);
@@ -294,7 +315,7 @@ export function createPlot(root,activate,visible) {
     if(!rows.length){geom=null;labels([]);read();return;}
     const reserve=tags.length?Math.max(168,...tags.map(t=>(t.range?.map(priceText).join(' – ')??'').length*6.3+38)):0;
     geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,tags.flatMap(t=>[t.price,...(t.range??[])]));
-    drawGrid();drawStructures(analysis);drawSeries();drawPrice();drawLevels(tags);read();
+    drawGrid();drawStructures(analysis);drawSeries();drawPrice();drawLevels(tags);drawTurns(analysis);read();
   }
   return {draw,position:()=>({anchor,countOverride,page:pager.state && {...pager.state,busy:false}}),restore:position=>{
     pager.restore(position.page);
