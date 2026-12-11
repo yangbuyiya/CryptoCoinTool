@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const SCHEMA_VERSION: u32 = 2;
+const SCHEMA_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -143,6 +143,34 @@ impl Default for WindowSettings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChartLayers {
+    pub strokes: bool,
+    pub segments: bool,
+    pub centers: bool,
+    pub plans: bool,
+    pub volume: bool,
+    pub macd: bool,
+    pub signals: bool,
+    pub alerts: bool,
+}
+
+impl Default for ChartLayers {
+    fn default() -> Self {
+        Self {
+            strokes: true,
+            segments: false,
+            centers: true,
+            plans: true,
+            volume: true,
+            macd: true,
+            signals: false,
+            alerts: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
@@ -152,6 +180,8 @@ pub struct Config {
     pub history: Vec<Trigger>,
     pub next_rule_id: u64,
     pub window: WindowSettings,
+    #[serde(default)]
+    pub chart_layers: ChartLayers,
 }
 
 impl Default for Config {
@@ -163,6 +193,7 @@ impl Default for Config {
             history: Vec::new(),
             next_rule_id: 1,
             window: WindowSettings::default(),
+            chart_layers: ChartLayers::default(),
         }
     }
 }
@@ -170,7 +201,7 @@ impl Default for Config {
 pub struct Store {
     path: PathBuf,
     config: Config,
-    legacy: Option<Vec<u8>>,
+    legacy: Option<(u32, Vec<u8>)>,
 }
 
 impl Store {
@@ -199,9 +230,13 @@ impl Store {
                             }
                         }
                         json["version"] = SCHEMA_VERSION.into();
-                        Some(bytes)
+                        Some((1, bytes))
                     }
-                    Some(2) => None,
+                    Some(2) => {
+                        json["version"] = SCHEMA_VERSION.into();
+                        Some((2, bytes))
+                    }
+                    Some(3) => None,
                     _ => {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
@@ -249,21 +284,21 @@ impl Store {
         let mut temp = tempfile::NamedTempFile::new_in(parent)?;
         serde_json::to_writer(temp.as_file_mut(), config)?;
         temp.as_file().sync_all()?;
-        if let Some(bytes) = &self.legacy {
-            self.backup_legacy(parent, bytes)?;
+        if let Some((version, bytes)) = &self.legacy {
+            self.backup_legacy(parent, *version, bytes)?;
         }
         temp.persist(&self.path).map_err(|failure| failure.error)?;
         Ok(())
     }
-    fn backup_legacy(&self, parent: &Path, bytes: &[u8]) -> io::Result<()> {
+    fn backup_legacy(&self, parent: &Path, version: u32, bytes: &[u8]) -> io::Result<()> {
         let mut copy = tempfile::NamedTempFile::new_in(parent)?;
         copy.write_all(bytes)?;
         copy.as_file().sync_all()?;
         for index in 0u64.. {
             let extension = if index == 0 {
-                "v1.bak".into()
+                format!("v{version}.bak")
             } else {
-                format!("v1.{index}.bak")
+                format!("v{version}.{index}.bak")
             };
             let path = self.path.with_extension(extension);
             match copy.persist_noclobber(&path) {
@@ -367,6 +402,65 @@ mod tests {
 mod migration_tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn upgrades_v2_without_losing_origins_or_overwriting_previous_backups() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let pair = json!({"base":"ETH","quote":"USDT","symbol":"ETHUSDT","exchange":"binance"});
+        let origin = json!({"side":"short","interval":"1h","closedAtMs":3600000,"level":"stop"});
+        let old = json!({"version":2,"watchlist":[pair],"nextRuleId":44,
+            "rules":[{"id":42,"pair":pair,"kind":"stopLoss","comparison":"atOrAbove","target":"90.03",
+                "status":"triggered","origin":origin}],
+            "history":[{"ruleId":42,"pair":pair,"kind":"stopLoss","comparison":"atOrAbove","target":"90.03",
+                "price":"91.29","timeMs":3900000,"origin":origin,"delivery":"sent","recovered":false}],
+            "window":{"position":[200,100],"size":[280,140],"opacity":56,"alwaysOnTop":true}});
+        let bytes = serde_json::to_vec_pretty(&old).unwrap();
+        fs::write(&path, &bytes).unwrap();
+        let mut store = Store::open(path.clone()).unwrap();
+        let before = store.config().clone();
+        assert_eq!(before.version, 3);
+        assert_eq!(before.rules[0].origin.unwrap().interval, Interval::Hour);
+        assert_eq!(before.rules[0].origin, before.history[0].origin);
+        assert_eq!(before.chart_layers, ChartLayers::default());
+        let backup = path.with_extension("v2.bak");
+        assert!(!backup.exists());
+        fs::create_dir(&backup).unwrap();
+        let change = |c: &mut Config| {
+            c.chart_layers.volume = false;
+            Ok(())
+        };
+        assert!(store.edit(change).is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        fs::remove_dir(&backup).unwrap();
+        fs::write(&backup, b"previous backup").unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // Deny delete sharing to force the atomic replacement to fail.
+            let lock = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1)
+                .open(&path)
+                .unwrap();
+            assert!(store.edit(change).is_err());
+            assert_eq!(store.config(), &before);
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            drop(lock);
+        }
+        store.edit(change).unwrap();
+        let mut expected = before.clone();
+        expected.chart_layers.volume = false;
+        assert_eq!(Store::open(path.clone()).unwrap().config(), &expected);
+        assert_eq!(fs::read(backup).unwrap(), b"previous backup");
+        let copy = path.with_extension("v2.1.bak");
+        assert_eq!(fs::read(&copy).unwrap(), bytes);
+        fs::copy(copy, &path).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&path).unwrap()).unwrap(),
+            old
+        );
+        assert_eq!(Store::open(path).unwrap().config(), &before);
+    }
     #[test]
     fn backs_up_exact_v1_only_on_successful_edit_and_preserves_ids_history_and_order() {
         let dir = tempfile::tempdir().unwrap();

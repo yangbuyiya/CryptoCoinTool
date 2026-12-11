@@ -81,7 +81,7 @@ async function checkMonitor(exe, identity, monitor) {
     await app.click('#cancel-rule'); assert.equal((await rules(app)).length,0);
     for (const [level,target] of [['tp1',98],['tp2',95],['stop',104]]) await saveLevel(app,level,target);
     assert.equal(await readFile(join(profile,'settings.v1.bak'),'utf8'),snapshot);
-    assert.equal((await saved()).version,2);
+    assert.equal((await saved()).version,3);
     await until(()=>app.evaluate('innerWidth===420 && innerHeight===388'),'编辑器关闭后恢复趋势详情');
     // Coverage snapshots reset their counters. Start the hidden interval at minimize.
     await app.counts();
