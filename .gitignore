@@ -3,3 +3,5 @@
 /ui/generated/
 /src-tauri/target/
 /src-tauri/gen/
+
+/.idea/
