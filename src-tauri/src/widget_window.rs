@@ -1,7 +1,9 @@
 use crypto_coin_tool::store::{Store, WindowSettings};
 use serde::Deserialize;
 use std::{sync::Mutex, time::Duration};
-use tauri::{App, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent};
+use tauri::{
+    App, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent,
+};
 
 const MIN_OPACITY: u8 = 45;
 
@@ -34,8 +36,19 @@ pub enum Panel {
     History,
 }
 
+fn window_minimum(free_resize: bool, chart: bool) -> Option<LogicalSize<u32>> {
+    if free_resize {
+        None
+    } else if chart {
+        Some(LogicalSize::new(640, 460))
+    } else {
+        Some(LogicalSize::new(280, 140))
+    }
+}
+
 #[tauri::command]
 pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
+    let free_resize = window_settings(window.state()).free_resize;
     let panels = window.state::<Panels>();
     let mut saved = panels.0.lock().unwrap();
     let current = QuoteGeometry {
@@ -51,15 +64,15 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
     }
     let home = *saved.home.get_or_insert(current);
     let chart = matches!(panel, Panel::Chart);
-    let anchor = if chart {
-        saved.chart.unwrap_or(home)
-    } else {
-        home
+    let previous = match panel {
+        Panel::Quotes => Some(home),
+        Panel::Chart => saved.chart,
+        _ => None,
     };
+    let anchor = previous.unwrap_or(home);
     let target = match panel {
         Panel::Quotes => home.logical(),
-        Panel::Chart => saved
-            .chart
+        Panel::Chart => previous
             .map(QuoteGeometry::logical)
             .unwrap_or([800.0, 560.0]),
         Panel::Manage => [420.0, 340.0],
@@ -82,26 +95,29 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
         .or(window.current_monitor()?)
         .or(window.primary_monitor()?);
     let scale = monitor.as_ref().map_or(current.scale, |m| m.scale_factor());
-    let minimum = if chart { [640., 460.] } else { [280., 140.] };
-    let mut min = tauri::LogicalSize::new(minimum[0], minimum[1]).to_physical::<u32>(scale);
-    let mut size = tauri::LogicalSize::new(target[0], target[1]).to_physical::<u32>(scale);
-    window.set_min_size(None::<tauri::PhysicalSize<u32>>)?;
+    let mut size = LogicalSize::new(target[0], target[1]).to_physical::<u32>(scale);
+    let mut minimum = window_minimum(free_resize, chart).map(|size| size.to_physical::<u32>(scale));
+    if minimum.is_some() {
+        window.set_min_size(None::<tauri::PhysicalSize<u32>>)?;
+    }
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
         let frame = [
             outer.width.saturating_sub(inner.width),
             outer.height.saturating_sub(inner.height),
         ];
-        min.width = min.width.min(area.size.width.saturating_sub(frame[0]));
-        min.height = min.height.min(area.size.height.saturating_sub(frame[1]));
-        size.width = size
-            .width
-            .max(min.width)
-            .min(area.size.width.saturating_sub(frame[0]));
-        size.height = size
-            .height
-            .max(min.height)
-            .min(area.size.height.saturating_sub(frame[1]));
+        let work_width = area.size.width.saturating_sub(frame[0]);
+        let work_height = area.size.height.saturating_sub(frame[1]);
+        if let Some(minimum) = &mut minimum {
+            minimum.width = minimum.width.min(work_width);
+            minimum.height = minimum.height.min(work_height);
+            size.width = size.width.max(minimum.width);
+            size.height = size.height.max(minimum.height);
+        }
+        if previous.is_none() || minimum.is_some() {
+            size.width = size.width.min(work_width);
+            size.height = size.height.min(work_height);
+        }
         if let Some([x, y]) = fit_window(
             [anchor.position.x, anchor.position.y],
             [size.width + frame[0], size.height + frame[1]],
@@ -113,7 +129,9 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
         }
     }
     window.set_size(size)?;
-    window.set_min_size(Some(min))?;
+    if minimum.is_some() {
+        window.set_min_size(minimum)?;
+    }
     saved.showing_chart = chart;
     if matches!(panel, Panel::Quotes) {
         saved.home = None;
@@ -188,22 +206,34 @@ pub fn set_window_settings(
     always_on_top: bool,
     opacity: u8,
     global_opacity: bool,
+    free_resize: bool,
 ) -> Result<WindowSettings, String> {
     if !(MIN_OPACITY..=100).contains(&opacity) {
         return Err("不透明度必须在 45% 到 100% 之间".into());
     }
-    let old = store.lock().unwrap().config().window.always_on_top;
+    let old = window_settings(store.clone());
+    let chart = window.state::<Panels>().0.lock().unwrap().showing_chart;
     window
         .set_always_on_top(always_on_top)
         .map_err(|e| e.to_string())?;
+    if free_resize != old.free_resize {
+        if let Err(error) = window.set_min_size(window_minimum(free_resize, chart)) {
+            let _ = window.set_always_on_top(old.always_on_top);
+            return Err(error.to_string());
+        }
+    }
     let result = store.lock().unwrap().edit(|config| {
         config.window.always_on_top = always_on_top;
         config.window.opacity = opacity;
         config.window.global_opacity = global_opacity;
+        config.window.free_resize = free_resize;
         Ok(config.window.clone())
     });
     if result.is_err() {
-        let _ = window.set_always_on_top(old);
+        let _ = window.set_always_on_top(old.always_on_top);
+        if free_resize != old.free_resize {
+            let _ = window.set_min_size(window_minimum(old.free_resize, chart));
+        }
     }
     result
 }
@@ -261,8 +291,14 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     app.manage(Panels::default());
     let settings = window_settings(app.state());
     window.set_always_on_top(settings.always_on_top)?;
-    let size = settings.size.unwrap_or([312, 180]);
-    let logical = tauri::LogicalSize::new(size[0].clamp(280, 16384), size[1].clamp(140, 16384));
+    if let Some(minimum) = window_minimum(settings.free_resize, false) {
+        window.set_min_size(Some(minimum))?;
+    }
+    let [width, height] = settings
+        .size
+        .filter(|[width, height]| *width > 0 && *height > 0)
+        .unwrap_or([312, 180]);
+    let logical = LogicalSize::new(width, height);
     window.set_size(logical)?;
     if let Some(saved) = settings.position {
         let logical_size = window

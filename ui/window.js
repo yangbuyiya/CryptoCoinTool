@@ -3,6 +3,7 @@
   const top = document.querySelector('#keep-on-top');
   const opacity = document.querySelector('#opacity');
   const globalOpacity = document.querySelector('#global-opacity');
+  const freeResize = document.querySelector('#free-resize');
   const opacityValue = document.querySelector('#opacity-value');
   const settingsDialog = document.querySelector('#settings-dialog');
   const error = document.querySelector('#window-error');
@@ -31,18 +32,25 @@
     document.querySelector('#toggle-pin').setAttribute('aria-pressed', String(top.checked));
     opacity.value = settings.opacity;
     globalOpacity.checked = settings.globalOpacity;
+    freeResize.checked = settings.freeResize;
+    freeResize.disabled = false;
     applyOpacity();
   }
 
   function save() {
-    const requested = { alwaysOnTop: top.checked, opacity: Number(opacity.value), globalOpacity: globalOpacity.checked };
+    const requested = {
+      alwaysOnTop: top.checked,
+      opacity: Number(opacity.value),
+      globalOpacity: globalOpacity.checked,
+      freeResize: freeResize.checked,
+    };
     pending = pending.then(async () => {
       try {
         committed = await invoke('set_window_settings', requested);
         error.textContent = '';
       } catch (failure) {
         if (committed && top.checked === requested.alwaysOnTop && Number(opacity.value) === requested.opacity
-          && globalOpacity.checked === requested.globalOpacity) {
+          && globalOpacity.checked === requested.globalOpacity && freeResize.checked === requested.freeResize) {
           render(committed);
         }
         error.textContent = String(failure);
@@ -84,6 +92,7 @@
     applyOpacity();
     save();
   });
+  freeResize.addEventListener('change', save);
   document.querySelector('#minimize-window').addEventListener('click', () => control('minimize'));
   document.querySelector('#exit-window').addEventListener('click', () => control('exit'));
   invoke('window_settings').then((settings) => {

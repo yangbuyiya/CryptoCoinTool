@@ -131,6 +131,7 @@ pub struct WindowSettings {
     pub always_on_top: bool,
     pub opacity: u8,
     pub global_opacity: bool,
+    pub free_resize: bool,
 }
 
 impl Default for WindowSettings {
@@ -141,6 +142,7 @@ impl Default for WindowSettings {
             always_on_top: false,
             opacity: 100,
             global_opacity: false,
+            free_resize: true,
         }
     }
 }
@@ -386,6 +388,7 @@ mod migration_tests {
         let migrated = store.config().clone();
         assert_eq!(migrated.window.opacity, 72);
         assert!(!migrated.window.global_opacity);
+        assert!(migrated.window.free_resize);
         assert_eq!(migrated.rules[0].comparison, Comparison::AtOrBelow);
         assert_eq!(migrated.rules[1].comparison, Comparison::AtOrAbove);
         assert_eq!(migrated.history[0].comparison, Comparison::AtOrAbove);
@@ -409,6 +412,7 @@ mod migration_tests {
             .edit(|c| {
                 c.window.opacity = 80;
                 c.window.global_opacity = true;
+                c.window.free_resize = false;
                 Ok(())
             })
             .unwrap();
