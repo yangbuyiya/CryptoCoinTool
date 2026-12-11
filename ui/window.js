@@ -5,6 +5,7 @@
   const globalOpacity = document.querySelector('#global-opacity');
   const freeResize = document.querySelector('#free-resize');
   const opacityValue = document.querySelector('#opacity-value');
+  const showChange = document.querySelector('#show-change');
   const settingsDialog = document.querySelector('#settings-dialog');
   const error = document.querySelector('#window-error');
   let committed;
@@ -58,6 +59,26 @@
     });
   }
 
+  let displayCommitted;
+  function renderDisplay(prefs) {
+    displayCommitted = prefs;
+    showChange.checked = prefs.showChange;
+    document.body.dataset.showChange = String(prefs.showChange);
+  }
+
+  function saveDisplay() {
+    const requested = { showChange: showChange.checked };
+    pending = pending.then(async () => {
+      try {
+        renderDisplay(await invoke('set_display_prefs', { prefs: requested }));
+        error.textContent = '';
+      } catch (failure) {
+        if (displayCommitted) renderDisplay(displayCommitted);
+        error.textContent = String(failure);
+      }
+    });
+  }
+
   async function control(action) {
     await pending;
     try { await invoke('control_window', { action }); }
@@ -93,10 +114,12 @@
     save();
   });
   freeResize.addEventListener('change', save);
+  showChange.addEventListener('change', saveDisplay);
   document.querySelector('#minimize-window').addEventListener('click', () => control('minimize'));
   document.querySelector('#exit-window').addEventListener('click', () => control('exit'));
   invoke('window_settings').then((settings) => {
     committed = settings;
     render(settings);
   }).catch((failure) => { error.textContent = String(failure); });
+  invoke('display_prefs').then(renderDisplay).catch((failure) => { error.textContent = String(failure); });
 })();

@@ -412,6 +412,8 @@ fn main() {
             desktop::take_record_activation,
             widget_window::window_settings,
             widget_window::set_window_settings,
+            widget_window::display_prefs,
+            widget_window::set_display_prefs,
             widget_window::set_panel,
             widget_window::set_quote_preset,
             widget_window::control_window

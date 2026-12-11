@@ -98,7 +98,8 @@
       }
       change.dataset.tone = tone;
       const base = item.querySelector('.ticker').textContent;
-      const summary = waiting ? '等待报价' : `${quote.price} USDT，24 小时涨跌 ${quote.change ?? '暂无'}`;
+      const showChange = document.body.dataset.showChange !== 'false';
+      const summary = waiting ? '等待报价' : `${quote.price} USDT${showChange ? `，24 小时涨跌 ${quote.change ?? '暂无'}` : ''}`;
       row.setAttribute('aria-label', `${base}，${summary}${stale ? '，已过期' : ''}，设置到价提醒`);
     }
   }

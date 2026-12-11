@@ -172,6 +172,18 @@ impl Default for ChartLayers {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DisplayPrefs {
+    pub show_change: bool,
+}
+
+impl Default for DisplayPrefs {
+    fn default() -> Self {
+        Self { show_change: true }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     pub version: u32,
@@ -182,6 +194,8 @@ pub struct Config {
     pub window: WindowSettings,
     #[serde(default)]
     pub chart_layers: ChartLayers,
+    #[serde(default)]
+    pub display: DisplayPrefs,
 }
 
 impl Default for Config {
@@ -194,6 +208,7 @@ impl Default for Config {
             next_rule_id: 1,
             window: WindowSettings::default(),
             chart_layers: ChartLayers::default(),
+            display: DisplayPrefs::default(),
         }
     }
 }
@@ -509,5 +524,43 @@ mod migration_tests {
         assert_eq!(fs::read(&backup).unwrap(), original);
         assert_eq!(Store::open(backup).unwrap().config(), &migrated);
         assert_eq!(Store::open(path).unwrap().config(), store.config());
+    }
+
+    #[test]
+    fn config_without_display_field_defaults_to_showing_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let btc = json!({"exchange":"binance","symbol":"BTCUSDT","base":"BTC","quote":"USDT"});
+        // v2 旧配置：没有 display 字段
+        fs::write(
+            &path,
+            serde_json::to_vec(&json!({
+                "version":2,"watchlist":[btc],"rules":[],"history":[],
+                "nextRuleId":1,"window":{"opacity":72,"alwaysOnTop":true}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let v2 = Store::open(path.clone()).unwrap().config().clone();
+        assert!(v2.display.show_change);
+        assert_eq!(v2.window.opacity, 72);
+        assert_eq!(v2.watchlist[0].base, "BTC");
+        assert_eq!(v2.rules.len(), 0);
+        // v1 旧配置：迁移路径同样得到默认显示偏好
+        fs::write(
+            &path,
+            serde_json::to_vec(&json!({
+                "version":1,"watchlist":[btc],"rules":[],
+                "history":[],"nextRuleId":1,"window":{"opacity":50,"alwaysOnTop":false}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let mut store = Store::open(path.clone()).unwrap();
+        assert!(store.config().display.show_change);
+        assert_eq!(store.config().window.opacity, 50);
+        // 编辑一次后落盘并重开，display 字段保留
+        store.edit(|c| Ok(c.display.show_change = false)).unwrap();
+        assert!(!Store::open(path).unwrap().config().display.show_change);
     }
 }

@@ -1,4 +1,4 @@
-use crypto_coin_tool::store::{Store, WindowSettings};
+use crypto_coin_tool::store::{DisplayPrefs, Store, WindowSettings};
 use serde::Deserialize;
 use std::{sync::Mutex, time::Duration};
 use tauri::{
@@ -197,6 +197,25 @@ pub fn set_quote_preset(
 #[tauri::command]
 pub fn window_settings(store: State<'_, Mutex<Store>>) -> WindowSettings {
     store.lock().unwrap().config().window.clone()
+}
+
+#[tauri::command]
+pub fn display_prefs(store: State<'_, Mutex<Store>>) -> DisplayPrefs {
+    store.lock().unwrap().config().display.clone()
+}
+
+#[tauri::command]
+pub fn set_display_prefs(
+    store: State<'_, Mutex<Store>>,
+    prefs: DisplayPrefs,
+) -> Result<DisplayPrefs, String> {
+    store
+        .lock()
+        .unwrap()
+        .edit(|config| {
+            config.display = prefs.clone();
+            Ok(config.display.clone())
+        })
 }
 
 #[tauri::command]
