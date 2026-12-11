@@ -24,6 +24,18 @@
       <button id="open-settings" class="icon-button" type="button" aria-label="窗口设置" title="窗口设置" aria-haspopup="dialog"></button>
       <button id="minimize-window" class="icon-button" type="button" aria-label="收起到任务栏" title="收起到任务栏"></button>
     </header>
+    <section id="update-banner" aria-label="版本更新" hidden>
+      <p id="update-banner-status" role="status"></p>
+      <div class="update-transfer" hidden><progress aria-label="更新下载进度"></progress><span></span></div>
+      <p id="update-banner-error" class="error" role="alert"></p>
+      <div class="update-banner-actions" hidden>
+        <button type="button" class="primary" id="apply-banner-update">更新并重启</button>
+        <button type="button" class="quiet" id="view-update-notes">查看更新说明</button>
+        <button type="button" class="quiet" id="banner-update-releases" hidden>打开发布页</button>
+        <button type="button" class="quiet" id="dismiss-update">稍后</button>
+      </div>
+      <p class="update-banner-note" hidden>安装期间行情和提醒会短暂停止。</p>
+    </section>
     <div id="stale-banner" hidden><span id="stale-message"></span><button id="retry-quotes" type="button">重试</button></div>
     <div id="quote-head" class="quote-grid column-head" aria-hidden="true" hidden>
       <span>币种</span><span>最新价 / USDT</span><span>24h</span>
@@ -76,11 +88,11 @@
           <button type="button" id="check-update" disabled>检查更新</button>
         </div>
         <p id="update-status" role="status"></p>
-        <p id="update-notes" hidden></p>
-        <div id="update-transfer" hidden>
-          <progress id="update-progress" aria-label="更新下载进度"></progress>
-          <span id="update-received"></span>
-        </div>
+        <details id="update-details" hidden>
+          <summary>更新说明</summary>
+          <p id="update-notes"></p>
+        </details>
+        <div class="update-transfer" hidden><progress aria-label="更新下载进度"></progress><span></span></div>
         <div class="settings-actions">
           <button type="button" id="apply-update" hidden>更新并重启</button>
           <button type="button" id="update-releases">打开发布页</button>

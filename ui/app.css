@@ -247,9 +247,15 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .settings-actions button { min-height: 20px; padding: 0; border: 0; background: transparent; color: var(--link); font-size: 10px; }
 #updates { margin-top: 6px; border-top: 1px solid var(--edge); }
 #update-status:empty { display: none; }
+#update-details summary { color: var(--link); cursor: pointer; margin: 3px 0; }
 #update-notes { max-height: 6em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-#update-transfer { display: flex; align-items: center; gap: 6px; font-size: 10px; }
-#update-progress { flex: 1; min-width: 0; accent-color: var(--link); }
+.update-transfer { display: flex; align-items: center; gap: 6px; font-size: 10px; }
+.update-transfer progress { flex: 1; min-width: 0; accent-color: var(--link); }
+#update-banner { flex: none; display: grid; gap: 3px; padding: 5px 8px; border-bottom: 1px solid var(--edge); background: var(--link-surface); font-size: 10px; }
+#update-banner-status { color: var(--text); font-size: 11px; font-weight: 600; }
+.update-banner-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.update-banner-actions button { min-height: 22px; padding: 2px 6px; }
+.update-banner-note { color: var(--muted); }
 #open-settings[data-update]::after { content: ''; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
 
 .detail-head { flex: none; display: flex; align-items: center; gap: 12px; height: 39px; padding: 0 11px; background: var(--raised); user-select: none; }
