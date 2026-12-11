@@ -54,4 +54,22 @@ for (const [width,height,scale] of [[312,180,1],[280,140,2],[376,216,1]]) {
     assert.deepEqual(await bounds(app),home);
   });
   console.log({home,position,restored:true});
+  if(scale===2){
+    // Supply the saved physical coordinates of a monitor outside today's topology.
+    config.window.position=[90000,90000];
+    await writeFile(settings,JSON.stringify(config));
+    await withDesktop(exe,profile,env,async app=>{
+      await expectSize(app,width,height);
+      const inside=()=>app.evaluate('screenX>=screen.availLeft && screenY>=screen.availTop && screenX+innerWidth<=screen.availLeft+screen.availWidth && screenY+innerHeight<=screen.availTop+screen.availHeight');
+      assert.equal(await inside(),true);
+      const restored=await bounds(app);
+      await app.click('[data-symbol=ETHUSDT] .quote-row');
+      await expectSize(app,420,388);
+      await app.click('#chart-tab');await expectSize(app,800,560);
+      assert.equal(await inside(),true);
+      await app.click('#rule-dialog [data-close]');await expectSize(app,width,height);
+      assert.deepEqual(await bounds(app),restored);
+      console.log({missingMonitor:restored});
+    });
+  }
 }

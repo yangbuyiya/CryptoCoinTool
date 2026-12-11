@@ -5,6 +5,7 @@ import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {withDesktop,until} from './session.mjs';
 import {windows} from './trend-check.mjs';
+import {execFileSync} from 'node:child_process';
 
 const exe=resolve(process.argv[2]||'src-tauri/target/debug/tick-chart-qa.exe');
 const H=3600000;
@@ -64,4 +65,21 @@ await withDesktop(exe,profile,env,async app=>{
   assert.equal(await session(),id+1);
   console.log({resumed});
   await app.stopCounts();
+  const identity='com.cryptocointool.chartqa';
+  const notifications=windows('notifications',identity);
+  for (const record of records){
+    const uri=identity+'://record/'+record.ruleId+'/'+record.timeMs;
+    const matching=notifications.filter(n=>n.launch===uri && n.action===uri);
+    assert.equal(matching.length,1);
+    assert.equal(record.delivery,'sent');
+    assert.match(matching[0].body,/95\.00 USDT/);
+    // Replay the exact action recorded by Windows through the single-instance entry.
+    execFileSync(exe,[matching[0].action],{windowsHide:true,timeout:10000,env:{...process.env,...env}});
+    const selector='#history [aria-current=true][data-record="'+record.ruleId+'-'+record.timeMs+'"]';
+    await until(()=>app.evaluate("!!document.querySelector('"+selector+"')"),'通知定位 '+uri);
+    await size(420);
+    assert.equal(await session(),null);
+    console.log('已定位',matching[0].title);
+  }
+  await app.click('#close-history');await size(800);await ready();
 });
