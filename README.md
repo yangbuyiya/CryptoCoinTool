@@ -20,33 +20,48 @@
 
 - **桌面看盘**。实时查看 Binance USDT 现货的最新价和 24 小时涨跌幅。支持置顶、拖动、缩放和独立调节背景不透明度。默认和紧凑预设分别为 312 × 180 和 280 × 140 逻辑像素。
 - **自选与任务栏（Windows）**。搜索并添加交易对，拖动排序。Windows 上第一项会显示在任务栏，隐藏标签时可悬停查看报价。最小化后全部自选继续更新，点击任务栏或托盘可恢复同一个小窗；macOS 上通过菜单栏托盘图标恢复。
-- **多档到价提醒**。同一交易对可设置多个买入价和止盈价。每档在每次启用后仅触发一次。行情过期时保留最后报价，暂停对应交易对的提醒判定。Windows 通知点击可打开触发记录；macOS 通知点击仅激活应用。
+- **K 线与趋势分析**。在 1 分钟到月线的 9 个周期之间切换，按需显示成交量、MACD 和中枢。趋势页对照 1 小时与 4 小时方向，止损和两档止盈都能直接设为提醒。
+- **多档到价提醒**。同一交易对可设置多档买入、止盈和止损提醒。保存后的目标价不会随趋势重算而改变。每档在每次启用后仅触发一次。行情过期时保留最后报价，暂停对应交易对的提醒判定。Windows 通知点击可打开触发记录；macOS 通知点击仅激活应用。
 - **应用内更新**。在窗口设置查看版本和发布说明，下载并验证签名后确认安装。Windows 由 NSIS 安装器接管升级；macOS 就地替换应用并自动重启。macOS 首次安装仍需手动下载 DMG（未经 Apple 公证），之后可在应用内直接升级。
 
 ## 界面预览
 
+点击自选列表中的币种，打开「K 线看板」。下图显示 ETH/USDT 的 15 分钟走势。点击右侧的止损或止盈价位，可直接设置提醒。
+
+![ETH/USDT 15 分钟 K 线看板，主图标出入场区间、止损和两档止盈，下方显示成交量与 MACD](docs/screenshots/v1/candlesticks.png)
+
+[查看图层菜单](docs/screenshots/v1/layers.png) · [查看止损提醒编辑器](docs/screenshots/v1/alert-editor.png)
+
 <table>
   <tr>
-    <th width="50%">紧凑看盘</th>
-    <th width="50%">任务栏悬停报价</th>
+    <th width="50%">趋势分析 · 1 小时与 4 小时对照</th>
+    <th width="50%">到价提醒 · 买入、止盈与止损</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/compact-preview.png" width="420" alt="紧凑行情小窗显示 BTC、SHIB、ETH 的最新价和 24 小时涨跌幅"></td>
-    <td align="center"><img src="docs/screenshots/taskbar-preview.png" width="420" alt="任务栏悬停预览显示 BTC 的最新价、涨跌幅和更新时间"></td>
+    <td align="center"><img src="docs/screenshots/v1/trend.png" width="420" alt="ETH 的小时趋势与 4 小时方向，以及可设置提醒的止损和两档止盈"></td>
+    <td align="center"><img src="docs/screenshots/v1/alerts.png" width="420" alt="ETH 的买入提醒已暂停，止盈和止损正在监测，保留方案周期与收盘时间"></td>
   </tr>
   <tr>
-    <th>管理自选</th>
-    <th>多档到价提醒</th>
+    <th>默认小窗 · 深色</th>
+    <th>紧凑小窗 · 浅色</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/watchlist-preview.png" width="420" alt="交易对搜索和自选排序面板"></td>
-    <td align="center"><img src="docs/screenshots/price-alerts-preview.png" width="420" alt="ETH 的买入价和止盈价提醒档位及其状态"></td>
+    <td align="center"><img src="docs/screenshots/v1/widget-dark.png" width="374" alt="深色默认小窗显示 BTC、ETH、SOL 的现价、24 小时涨跌幅和更新时间"></td>
+    <td align="center"><img src="docs/screenshots/v1/compact-light.png" width="336" alt="浅色紧凑小窗将更新时间移至标题栏，保留三行报价"></td>
+  </tr>
+  <tr>
+    <th>管理自选 · 搜索与排序</th>
+    <th>窗口设置 · 分类菜单</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/v1/watchlist.png" width="420" alt="搜索 BNB/USDT，首位的 BTC 标为任务栏展示币种"></td>
+    <td align="center"><img src="docs/screenshots/v1/settings.png" width="320" alt="窗口设置首页提供通用、显示、版本更新和触发记录入口"></td>
   </tr>
 </table>
 
-以上界面预览使用示例行情。[默认小窗实机截图](docs/screenshots/tick-default.png) · [紧凑小窗实机截图](docs/screenshots/tick-compact.png)
+以上为 Windows 版 v1.0.0 实机截图，使用公开行情快照和演示数据。图中价位仅用于说明操作。
 
-[阅读带图的项目介绍](docs/project-introduction.md)
+[任务栏悬停报价示意](docs/screenshots/taskbar-preview.png) · [带图的项目介绍](docs/project-introduction.md)
 
 ## 性能实测
 

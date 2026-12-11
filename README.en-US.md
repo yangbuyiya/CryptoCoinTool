@@ -20,33 +20,48 @@
 
 - **Desktop prices.** See live Binance USDT spot prices and 24-hour changes. Keep the window on top, move or resize it, and adjust its background opacity. The default and compact presets are 312 × 180 and 280 × 140 logical pixels.
 - **Watchlist and taskbar (Windows).** Search for pairs and drag to reorder them. On Windows the first pair appears on the taskbar; hover to see its quote when taskbar labels are hidden. All watched pairs continue to update while the widget is minimized. Click the taskbar or tray icon to restore it; on macOS use the menu bar tray icon.
-- **Price alerts at multiple levels.** Add several buy and take-profit thresholds per pair. Each rule triggers once per activation. When a quote goes stale, TICK keeps the last price visible and pauses evaluation for that pair. Windows notifications open the trigger history; on macOS clicking a notification only activates the app.
+- **Candlesticks and trends.** Switch between nine timeframes from one minute to one month. Toggle volume, MACD and price zones. Compare the hourly trend with the four-hour direction and set alerts for a stop and two targets.
+- **Price alerts at multiple levels.** Set multiple buy, take-profit and stop-loss alerts per pair. Saved prices stay fixed when the trend changes. Each rule triggers once per activation. When a quote goes stale, TICK keeps the last price visible and pauses evaluation for that pair. Windows notifications open the trigger history; on macOS clicking a notification only activates the app.
 - **In-app updates.** Check the version and release notes in Settings. Confirm installation after the download passes signature verification. Windows hands off to the NSIS installer; on macOS TICK replaces the app bundle in place and restarts. The first macOS install still requires a manual DMG download (not Apple-notarized); later versions update in-app.
 
 ## Screenshots
 
+Select a pair in the watchlist and open the candlestick chart (K 线看板). This 15-minute ETH/USDT chart shows the entry range, stop and two targets. Click a stop or target on the right to create an alert.
+
+![ETH/USDT candlesticks at 15-minute intervals with a marked entry range, stop, two targets, volume and MACD](docs/screenshots/v1/candlesticks.png)
+
+[Chart layers](docs/screenshots/v1/layers.png) · [Stop-loss alert editor](docs/screenshots/v1/alert-editor.png)
+
 <table>
   <tr>
-    <th width="50%">Compact widget</th>
-    <th width="50%">Taskbar quote preview</th>
+    <th width="50%">Trend analysis · 1h and 4h</th>
+    <th width="50%">Buy, take-profit and stop-loss alerts</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/compact-preview.png" width="420" alt="Compact widget displaying BTC, SHIB, and ETH with current prices and 24-hour changes"></td>
-    <td align="center"><img src="docs/screenshots/taskbar-preview.png" width="420" alt="Taskbar hover preview with the BTC price, 24-hour change, and timestamp"></td>
+    <td align="center"><img src="docs/screenshots/v1/trend.png" width="420" alt="ETH hourly trend with four-hour context and alert buttons for a stop and two targets"></td>
+    <td align="center"><img src="docs/screenshots/v1/alerts.png" width="420" alt="A paused ETH buy alert and two active alerts with the original timeframe and candle close time"></td>
   </tr>
   <tr>
-    <th>Manage watchlist</th>
-    <th>Price alerts at multiple levels</th>
+    <th>Default widget · Dark</th>
+    <th>Compact widget · Light</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/watchlist-preview.png" width="420" alt="Pair search and watchlist ordering panel"></td>
-    <td align="center"><img src="docs/screenshots/price-alerts-preview.png" width="420" alt="ETH buy and take-profit thresholds with their monitoring status"></td>
+    <td align="center"><img src="docs/screenshots/v1/widget-dark.png" width="374" alt="Dark widget showing prices, 24-hour changes and the last update time for BTC, ETH and SOL"></td>
+    <td align="center"><img src="docs/screenshots/v1/compact-light.png" width="336" alt="Light compact widget with three quotes and the last update time in the title bar"></td>
+  </tr>
+  <tr>
+    <th>Watchlist search and ordering</th>
+    <th>Settings menu</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/v1/watchlist.png" width="420" alt="BNB/USDT search result and BTC marked as the first pair on the Windows taskbar"></td>
+    <td align="center"><img src="docs/screenshots/v1/settings.png" width="320" alt="Settings menu with General, Display, Updates and alert history"></td>
   </tr>
 </table>
 
-The previews above use sample prices. [Default widget on Windows](docs/screenshots/tick-default.png) · [Compact widget on Windows](docs/screenshots/tick-compact.png)
+Captured in TICK v1.0.0 on Windows using public market snapshots and sample data. Prices are for illustration only.
 
-[Read the illustrated project introduction (Chinese)](docs/project-introduction.md)
+[Taskbar hover mockup](docs/screenshots/taskbar-preview.png) · [Illustrated project introduction (Chinese)](docs/project-introduction.md)
 
 ## Performance
 
