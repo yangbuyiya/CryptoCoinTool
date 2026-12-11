@@ -18,7 +18,16 @@
   let pair, quote, editing, kind, confirmation, enabling, busy = false, revision = 0;
   let drafting;
 
-  let tab = 'rules', trendPage;
+  let tab = 'rules', trendPage, chartPage;
+  const wantsChart = () => tab === 'chart' && dialog.open && dialog.hasAttribute('data-active');
+  async function syncChart() {
+    if (!wantsChart()) { chartPage?.hide(); return; }
+    const selected=pair;
+    try {
+      chartPage=await import('./chart-page.mjs');
+      if (wantsChart() && pair===selected) await chartPage.open(selected);
+    } catch (failure) { if (wantsChart()) $('#chart-content').textContent=String(failure); }
+  }
   const wantsTrend = () => tab === 'trend' && dialog.open && dialog.hasAttribute('data-active');
   async function syncTrend() {
     if (!wantsTrend()) { trendPage?.hide(); return; }
@@ -51,6 +60,7 @@
   $('#chart-tab').onclick = () => selectTab('chart');
   $('#chart-minimize').onclick = () => invoke('control_window',{action:'minimize'});
   window.addEventListener('tick-panel-change', syncTrend);
+  window.addEventListener('tick-panel-change', syncChart);
 
   function button(label, fn) {
     const b = document.createElement('button');
