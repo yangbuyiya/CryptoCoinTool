@@ -62,9 +62,13 @@ try {
   const targetDir = resolve(root, process.env.CARGO_TARGET_DIR || 'src-tauri/target');
   const assets = [];
   for (const target of targets) {
+    // tauri 的产物命名后缀与三元组不同：aarch64 → aarch64，x86_64 → x64。
+    const dmgArch = target === 'aarch64-apple-darwin' ? 'aarch64' : 'x64';
     const build = spawnSync(process.execPath, [
       join(root, 'node_modules/@tauri-apps/cli/tauri.js'),
-      'build', '--target', target, '--config', overrideFile, '--', '--locked',
+      // 项目配置里的 bundle.targets 是 ["nsis"]，必须显式指定 macOS 目标，
+      // 否则 tauri 在 macOS 上不打任何 macOS 产物。
+      'build', '--target', target, '--bundles', 'app', 'dmg', '--config', overrideFile, '--', '--locked',
     ], { cwd: root, stdio: 'inherit' });
     if (build.error) throw build.error;
     requireRelease(build.status === 0, `Tauri 签名构建失败（${target}）。`);
@@ -85,12 +89,13 @@ try {
       'Tauri 签的版本或文件名与本次要发布的不一致。');
 
     const dmgBundle = join(targetDir, target, 'release', 'bundle', 'dmg');
-    const disks = readdirSync(dmgBundle).filter(name => name.endsWith(`_${version}_${target.split('-')[0]}.dmg`));
-    requireRelease(disks.length === 1, `发布目录里应恰好有一个 macOS ${target.split('-')[0]} DMG。`);
+    const disks = readdirSync(dmgBundle).filter(name => name.endsWith(`_${version}_${dmgArch}.dmg`));
+    requireRelease(disks.length === 1, `发布目录里应恰好有一个 macOS ${dmgArch} DMG。`);
     const [disk] = disks;
 
     // 与 Windows 相同处理：发行资产名去掉空格，避免 GitHub 下载地址被转义。
-    const assetName = artifact.replaceAll(' ', '.');
+    // 两个架构的更新产物本地名相同，必须加架构后缀，否则后者覆盖前者。
+    const assetName = artifact.replaceAll(' ', '.').replace('.app.tar.gz', `_${dmgArch}.app.tar.gz`);
     requireRelease(/^[A-Za-z0-9_.-]+$/.test(assetName), 'macOS 发行资产名包含不支持的字符。');
     const diskName = disk.replaceAll(' ', '.');
     requireRelease(/^[A-Za-z0-9_.-]+$/.test(diskName), 'macOS 发行资产名包含不支持的字符。');
@@ -105,6 +110,9 @@ try {
       diskPath: join(dmgBundle, disk),
     });
   }
+
+  const stagedNames = assets.map(asset => asset.assetName).concat(assets.map(asset => asset.diskName));
+  requireRelease(new Set(stagedNames).size === stagedNames.length, '发行资产名在多目标间冲突：' + stagedNames.join(', '));
 
   const output = join(root, 'dist', 'macos-release');
   mkdirSync(output, { recursive: true });

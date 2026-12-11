@@ -166,6 +166,48 @@ jobs:
         run: |
           set -euo pipefail
           gh release upload "$RELEASE_TAG" dist/macos-release/* --clobber
+      - name: Guard the merged manifest against republish clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Windows 重发（republish）会用只含 windows-x86_64 的清单覆盖
+          # latest.json。上传后观察 10 分钟，发现 darwin 条目被冲掉就
+          # 重新合并上传，保证两个平台的写入最终收敛为合并视图。
+          for attempt in $(seq 1 10); do
+            sleep 60
+            if ! gh release download "$RELEASE_TAG" --pattern latest.json --output live-check.json --clobber 2> /dev/null; then
+              echo "线上清单暂不可下载（第 $attempt/10 次检查），继续观察。" >&2
+              rm -f live-check.json re-merged.json
+              continue
+            fi
+            rm -f re-merged.json
+            node - <<'NODE'
+            const fs = require("node:fs");
+            const darwin = JSON.parse(fs.readFileSync("dist/macos-release/latest.json", "utf8"));
+            let live = {};
+            try { live = JSON.parse(fs.readFileSync("live-check.json", "utf8")); } catch {}
+            for (const [key, update] of Object.entries(darwin.platforms)) {
+              if (live.platforms?.[key]?.signature !== update.signature) {
+                const merged = { ...darwin, ...live, platforms: { ...live.platforms, ...darwin.platforms } };
+                for (const [platform, entry] of Object.entries(merged.platforms)) {
+                  if (!entry || typeof entry.url !== "string" || typeof entry.signature !== "string") {
+                    throw new Error(`合并后的清单缺少完整平台条目：${platform}`);
+                  }
+                }
+                fs.writeFileSync("re-merged.json", `${JSON.stringify(merged, null, 2)}\n`);
+                console.log("检测到 darwin 条目丢失，已生成重新合并的清单。");
+              }
+            }
+            if (!fs.existsSync("re-merged.json")) console.log("darwin 条目完好。");
+          NODE
+            if [ -f re-merged.json ]; then
+              mv re-merged.json dist/macos-release/latest.json
+              gh release upload "$RELEASE_TAG" dist/macos-release/latest.json --clobber
+              echo "已重新上传合并后的清单。" >&2
+            fi
+            rm -f live-check.json
+          done
       - name: Verify macOS assets on the release
         env:
           GH_TOKEN: ${{ github.token }}
