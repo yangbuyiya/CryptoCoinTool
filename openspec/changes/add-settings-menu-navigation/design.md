@@ -2,10 +2,10 @@
 
 ## Context
 
-- 设置面板尺寸由 `Panel::Settings` 固定为 320×260（`widget_window.rs:43`）；当前平铺内容约 360px 高，超出可视区约 150px。
-- `views.js` 维护对话框栈并按 `data-panel` 调 `set_panel`；rule-dialog 已示范**同一对话框内视图切换**（`.detail-tabs` 切换 `hidden` section）；detail-head 已有 `‹ 返回` 模式。
-- `updates.js` 是 7 状态状态机（检查中/已最新/可更新/检查失败/下载中/已就绪/安装中 + 手动构建兜底），启动静默检查一次，有新版时给齿轮 `#open-settings` 加 `data-update` 属性（黄点在 `app.css` 用 `::after` 画）。
-- `window.js`/`updates.js` 全部按元素 id 查询控件；`updates.js:115` 已监听 `settings-dialog` 的 close 事件重置确认盒。
+- 设置面板尺寸由 `Panel::Settings` 固定为 320×260（`widget_window.rs`）；main 演进后「通用」内容变为 5 项 + 滑条，决定随本变更增高到 320×290（见 D6）。
+- `views.js` 维护对话框栈并按 `data-panel` 调 `set_panel`；rule-dialog 已示范**同一对话框内视图切换**（`hidden` section 切换）；detail-head 已有 `‹ 返回` 模式。
+- **main 已重做更新 UI**（add-windows-app-updater）：`apply_update` 一条龙（下载+验签+安装），主界面有 `#update-banner` 横幅镜像状态；设置内更新区块元素为 `#check-update`/`#update-status`/`#update-details`+`#update-notes`/`.update-transfer`/`#apply-update`/`#update-releases`/`#update-restart-note`/`#update-error`；旧的确认盒与独立下载按钮已不存在。
+- `window.js`/`updates.js` 按元素 id 查询控件；有新版时给齿轮 `#open-settings` 加 `data-update`（`updates.js:42`，黄点在 `app.css` 用 `::after` 画）。
 
 ## Goals / Non-Goals
 
@@ -13,14 +13,14 @@
 
 - 首屏恒定为一屏菜单；每个分类一页且该页无需滚动。
 - 后续新增设置项只影响所在子页面，不再改变首屏。
-- 更新页按固定槽位呈现状态机，主操作按钮位置固定。
-- `window.js`/`updates.js` 的既有逻辑（保存队列、状态机、静默检查）保持原样。
+- 更新页按固定槽位呈现状态机，主操作位置固定。
+- `window.js`/`updates.js` 的既有逻辑（保存队列、状态机、静默检查、横幅）保持原样。
 
 **Non-Goals:**
 
 - 不改任何设置项的行为与持久化（含 24h 涨跌幅开关）。
-- 不改更新检查/下载/安装逻辑本身。
-- 不引入新对话框、不新增 Rust 命令、不改面板尺寸。
+- 不改更新检查/下载/安装逻辑本身，不动主界面更新横幅。
+- 不引入新对话框、不新增 Rust 命令；面板尺寸仅按 D6 调整一次数值。
 
 ## Decisions
 
@@ -33,11 +33,15 @@
 
 ### D2. 视图状态：单变量 + 关闭重置 + 焦点管理
 
-`window.js` 持有当前视图变量，`showView(name)` 切换 section `hidden`；关闭设置对话框时重置回首页（与 `updates.js:115` 的 close 重置同一时机，避免两处监听）；进入子视图 `focus()` 到返回按钮，返回首页 `focus()` 回对应菜单项，保证键盘可达。
+`window.js` 持有当前视图变量，`showView(name)` 切换 section `hidden`；关闭设置对话框时重置回首页（监听对话框 close，顺带收起 `#update-details` 展开态）；进入子视图 `focus()` 到返回按钮，返回首页 `focus()` 回对应菜单项，保证键盘可达。
 
-### D3. 更新页固定槽位 + 主按钮随状态变文字
+### D3. 更新页固定槽位（对齐现行更新器）
 
-槽位自上而下固定：版本行（常驻）→ 状态行（常驻）→ 更新日志区（有新版显示，`flex:1` + `overflow:auto` 占满剩余高度，取代现 `max-height:6em`）→ 进度区（下载中）→ 确认警告盒（确认中）→ 错误行（出错）→ 底部操作行（常驻：左「打开发布页」、右主操作按钮）。主按钮沿用 `updates.js render()` 已有的文案映射（检查更新/重试检查/下载更新/重试下载/安装并重启），只是收拢到固定槽位；**下载中隐藏主按钮**（下载自动进行，无可按动作）。
+槽位自上而下固定：版本行（`#update-current`，常驻）→ 状态行（`#update-status`，常驻）→ 更新说明区（`#update-details`，有新版显示，`flex:1` + `overflow:auto` 占满剩余高度，取代原 `max-height` 限制）→ 进度区（`.update-transfer`，下载中）→ 重启提示（`#update-restart-note`）→ 错误行（`#update-error`）→ 底部操作行（常驻：左「打开发布页」，右主操作组 `#check-update` + `#apply-update`）。按钮文案沿用 `updates.js render()` 现有映射（检查更新/重试检查；更新并重启/重试更新并重启），仅移动到固定槽位；下载中两按钮均不可用（`render()` 已有该逻辑）。主界面横幅零改动。
+
+### D6. 设置面板增高到 320×290
+
+「通用」页现有 5 项 + 滑条，320×260 可视区放不下（会违反"子页无需滚动"的规格场景）。`Panel::Settings` 尺寸 260 → 290，一行 Rust 数值改动；「通用」页压缩行距后可无滚动容纳，其余视图（菜单/显示/更新）余量更充裕。
 
 ### D4. 黄点复用 `data-update` 模式，两处呈现
 
@@ -45,19 +49,19 @@
 
 ### D5. 控件 id 全部保留，JS 改动压到最小
 
-`keep-on-top`/`opacity`/`show-change`/更新区块全部元素 id 不变，仅移动 DOM 位置——`window.js` 的读写逻辑、`updates.js` 的状态机零逻辑改动；`watchlist.js`、Rust 各文件无改动。
+`keep-on-top`/`opacity`/`global-opacity`/`free-resize`/`show-change`/更新区块全部元素 id 不变，仅移动 DOM 位置——`window.js` 的读写逻辑、`updates.js` 的状态机零逻辑改动；`watchlist.js`、其余 Rust 文件无改动。
 
 ## Risks / Trade-offs
 
 - [R1 updates.js 按 id 查询的元素移入隐藏 section] → 元素仍在 DOM，查询不受影响；验收时核对启动静默检查结果能写进更新页。
-- [R2 确认盒跨视图残留] → 在更新页打开确认盒后切走再切回会看到旧状态；选择"离开更新子视图即重置确认盒"，与对话框关闭行为一致，实现于 `showView`。
+- [R2 `viewNotes` 的跨视图联动] → 横幅「查看更新说明」会打开设置并展开 `#update-details`；重开设置已重置回首页，需要 `viewNotes` 流程进入更新子视图。实现时让 `showView` 暴露给 `updates.js`（挂 `window` 或自定义事件），展开逻辑不变。
 - [R3 键盘焦点丢失在隐藏视图] → 进入/返回两处显式 `focus()`；验收用 Tab 走一遍三页。
-- [R4 通用页 4 行内容 + 注释在 320×260 是否溢出] → 估算 ~190px < 可视区 ~215px，有少量余量；验收核对，超出则压缩行距。
+- [R4 通用页 5 项 + 滑条] → 由 D6 增高到 320×290 解决；实现时仍压缩子页行距留出余量。
 - [R5 到达开关从 1 步变 2 步] → 已在探索阶段与用户确认接受；「窗口尺寸」两按钮若高频使用，未来可在菜单行右侧直接露出（不在本次范围）。
 
 ## Migration Plan
 
-纯前端 DOM 重组，无数据、无配置迁移；回滚还原 `ui/` 三个文件即可。
+纯前端 DOM 重组 + 一行面板尺寸数值；无数据、无配置迁移；回滚还原 `ui/` 文件与该数值即可。
 
 ## Open Questions
 

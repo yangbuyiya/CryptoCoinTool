@@ -74,35 +74,43 @@
   <dialog data-panel="settings" id="settings-dialog" aria-labelledby="settings-heading">
     <header class="page-head" data-tauri-drag-region><div><h2 id="settings-heading">窗口设置</h2><p>下次打开自动恢复</p></div><button class="close-view" data-close aria-label="返回行情">×</button></header>
     <div class="view-body prefs">
-      <h3 class="pref-group">通用</h3>
-      <label class="pref-line"><span>置顶显示<small>始终位于其他窗口之上</small></span><input id="keep-on-top" type="checkbox" role="switch"></label>
-      <div class="pref-opacity"><label for="opacity">不透明度</label><output for="opacity" id="opacity-value">100%</output>
-        <input id="opacity" type="range" min="45" max="100" value="100"><small>45%</small><small>100%</small>
+      <div class="settings-home" id="settings-home">
+        <nav class="settings-menu" aria-label="设置分类">
+          <button type="button" class="menu-row" id="menu-general" data-view="general">通用<i aria-hidden="true">›</i></button>
+          <button type="button" class="menu-row" id="menu-display" data-view="display">显示<i aria-hidden="true">›</i></button>
+          <button type="button" class="menu-row" id="menu-updates" data-view="updates">版本更新<i aria-hidden="true">›</i></button>
+        </nav>
+        <div class="settings-actions"><button id="open-history" type="button">触发记录</button><button id="exit-window" type="button">退出应用</button></div>
       </div>
-      <label class="pref-line"><span>全局不透明度<small>开启后，文字、图标和控件也会一起变透</small></span><input id="global-opacity" type="checkbox" role="switch"></label>
-      <label class="pref-line"><span>自由缩放<small>开启后可拖动边缘，自由调整窗口尺寸</small></span><input id="free-resize" type="checkbox" role="switch" checked disabled></label>
-      <div class="pref-line"><span>窗口尺寸</span><span class="segments"><button data-width="312">312×180</button><button data-width="280">280×140</button></span></div>
-      <p class="prefs-note">拖动标题栏移动，拖动边缘缩放。下次打开时恢复窗口偏好。</p>
-      <h3 class="pref-group">显示</h3>
-      <label class="pref-line"><span>24h 涨跌幅<small>自选列表的币安 24 小时口径涨跌</small></span><input id="show-change" type="checkbox" role="switch"></label>
-      <div class="settings-actions"><button id="open-history" type="button">触发记录</button><button id="exit-window" type="button">退出应用</button></div>
-      <section id="updates" aria-labelledby="updates-heading">
-        <div class="pref-line">
-          <span><strong id="updates-heading">版本更新</strong><small id="update-current"></small></span>
-          <button type="button" id="check-update" disabled>检查更新</button>
+      <section class="settings-view" data-view="general" aria-label="通用" hidden>
+        <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>通用</strong></header>
+        <label class="pref-line"><span>置顶显示<small>始终位于其他窗口之上</small></span><input id="keep-on-top" type="checkbox" role="switch"></label>
+        <div class="pref-opacity"><label for="opacity">不透明度</label><output for="opacity" id="opacity-value">100%</output>
+          <input id="opacity" type="range" min="45" max="100" value="100"><small>45%</small><small>100%</small>
         </div>
+        <label class="pref-line"><span>全局不透明度<small>开启后，文字、图标和控件也会一起变透</small></span><input id="global-opacity" type="checkbox" role="switch"></label>
+        <label class="pref-line"><span>自由缩放<small>开启后可拖动边缘，自由调整窗口尺寸</small></span><input id="free-resize" type="checkbox" role="switch" checked disabled></label>
+        <div class="pref-line"><span>窗口尺寸</span><span class="segments"><button data-width="312">312×180</button><button data-width="280">280×140</button></span></div>
+        <p class="prefs-note">拖动标题栏移动，拖动边缘缩放。下次打开时恢复窗口偏好。</p>
+      </section>
+      <section class="settings-view" data-view="display" aria-label="显示" hidden>
+        <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>显示</strong></header>
+        <label class="pref-line"><span>24h 涨跌幅<small>自选列表的币安 24 小时口径涨跌</small></span><input id="show-change" type="checkbox" role="switch"></label>
+      </section>
+      <section class="settings-view" data-view="updates" aria-label="版本更新" hidden>
+        <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>版本更新</strong><small id="update-current"></small></header>
         <p id="update-status" role="status"></p>
         <details id="update-details" hidden>
           <summary>更新说明</summary>
           <p id="update-notes"></p>
         </details>
         <div class="update-transfer" hidden><progress aria-label="更新下载进度"></progress><span></span></div>
-        <div class="settings-actions">
-          <button type="button" id="apply-update" hidden>更新并重启</button>
-          <button type="button" id="update-releases">打开发布页</button>
-        </div>
         <p id="update-restart-note" hidden>安装期间行情和到价提醒会短暂停止。</p>
         <p id="update-error" class="error" role="alert"></p>
+        <div class="settings-actions update-actions">
+          <button type="button" id="update-releases">打开发布页</button>
+          <span class="update-primary"><button type="button" id="check-update" disabled>检查更新</button><button type="button" id="apply-update" hidden>更新并重启</button></span>
+        </div>
       </section>
       <p id="window-error" class="error" role="alert"></p>
     </div>

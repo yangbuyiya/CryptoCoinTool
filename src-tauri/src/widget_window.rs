@@ -85,7 +85,7 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
             .map(QuoteGeometry::logical)
             .unwrap_or([800.0, 560.0]),
         Panel::Manage => [420.0, 340.0],
-        Panel::Settings => [320.0, 260.0],
+        Panel::Settings => [320.0, 290.0],
         Panel::Rules | Panel::History => [420.0, 388.0],
         Panel::Editor => [340.0, 300.0],
     };

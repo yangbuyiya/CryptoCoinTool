@@ -92,6 +92,37 @@
     showSize([innerWidth, innerHeight]);
     window.tickViews.open(settingsDialog);
   });
+
+  const settingsHome = document.querySelector('#settings-home');
+  const settingsViews = Object.fromEntries(
+    [...settingsDialog.querySelectorAll('.settings-view')].map(section => [section.dataset.view, section]),
+  );
+  const menuButtons = Object.fromEntries(
+    [...settingsDialog.querySelectorAll('.menu-row')].map(button => [button.dataset.view, button]),
+  );
+  function showView(name) {
+    settingsHome.hidden = name !== 'home';
+    for (const [key, section] of Object.entries(settingsViews)) section.hidden = key !== name;
+  }
+  for (const button of settingsDialog.querySelectorAll('.menu-row')) {
+    button.addEventListener('click', () => {
+      showView(button.dataset.view);
+      settingsViews[button.dataset.view].querySelector('.settings-back').focus();
+    });
+  }
+  for (const back of settingsDialog.querySelectorAll('.settings-back')) {
+    back.addEventListener('click', () => {
+      const from = back.closest('.settings-view').dataset.view;
+      showView('home');
+      menuButtons[from].focus();
+    });
+  }
+  settingsDialog.addEventListener('close', () => {
+    showView('home');
+    const details = document.querySelector('#update-details');
+    if (details) details.open = false;
+  });
+  window.tickSettingsView = name => showView(name);
   for (const button of settingsDialog.querySelectorAll('[data-width]')) {
     button.addEventListener('click', async () => {
       const size = button.dataset.width === '312' ? [312,180] : [280,140];

@@ -1,6 +1,7 @@
 (() => {
   const { invoke } = window.__TAURI__.core;
   const settingsButton = document.querySelector('#open-settings');
+  const menuUpdates = document.querySelector('#menu-updates');
   const current = document.querySelector('#update-current');
   const checkButton = document.querySelector('#check-update');
   const applyButton = document.querySelector('#apply-update');
@@ -41,6 +42,7 @@
     const failed = state?.error || localError;
     settingsButton.toggleAttribute('data-update', available);
     settingsButton.title = available ? '窗口设置 · 有新版本' : '窗口设置';
+    menuUpdates.toggleAttribute('data-update', available);
     details.hidden = !available;
     notes.textContent = available ? state.notes || '这个版本暂无发布说明。' : '';
     applyButton.hidden = !canApply || checking;
@@ -138,6 +140,7 @@
   });
   viewNotes.addEventListener('click', () => {
     settingsButton.click();
+    window.tickSettingsView?.('updates');
     details.open = true;
     details.querySelector('summary').focus();
   });
