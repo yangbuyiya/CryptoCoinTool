@@ -82,4 +82,11 @@ await withDesktop(exe,profile,env,async app=>{
     console.log('已定位',matching[0].title);
   }
   await app.click('#close-history');await size(800);await ready();
+  await app.invoke('demo_trend_feed',{outage:true,clockMs:start+2*H+120000});
+  await app.evaluate("(()=>{const s=document.querySelector('#chart-interval');s.value='15m';s.dispatchEvent(new Event('change'))})()");
+  await until(()=>app.evaluate("!document.querySelector('#chart-retry').hidden"),'断流提示');
+  assert.equal(await app.evaluate("document.querySelectorAll('.chart-levels button:enabled').length"),0);
+  await setTime(start+2*H+120000);
+  await app.click('#chart-retry');await ready();
+  assert.match(await app.evaluate("document.querySelector('#chart-direction').textContent"),/^15 分钟/);
 });
