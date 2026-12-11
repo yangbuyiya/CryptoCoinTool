@@ -1,4 +1,6 @@
 import { analyze } from '../vendor/trend-workbench/chan.ts';
+import {buildStrokeCenters} from '../vendor/trend-workbench/center-layers.ts';
+export {centerGeometry} from '../vendor/trend-workbench/center-geometry.ts';
 import { buildForecast } from '../vendor/trend-workbench/forecast.ts';
 import { deriveHigherFromPrimary } from '../vendor/trend-workbench/higher-from-primary.ts';
 import type { Candle, MarketData, Interval } from '../vendor/trend-workbench/market-types.ts';
@@ -22,7 +24,7 @@ export function analyzeHourly(symbol: string, bars: Candle[], closedAtMs: number
   const forecast = buildForecast(candles, analysis, { ...context, asOf: closedAtMs / 1000 });
   return { symbol, closedAtMs, count: candles.length, higherCount: higher?.candles.length ?? 0,
     macd: analysis.macd, strokes: analysis.strokes, segments: analysis.segments, centers: analysis.centers,
-    signals: analysis.signals, fractals: analysis.fractals,
+    strokeCenters:buildStrokeCenters(analysis.strokes),signals: analysis.signals, fractals: analysis.fractals,
     higherDirection: analysis.confluence?.higher.status === 'ready' ? analysis.confluence.higher.direction : null,
     interval, parent,
     higherCloseMs: higher ? candleAvailableAt(higher.candles.at(-1)!,'crypto',higher.interval)*1000 : null, forecast };

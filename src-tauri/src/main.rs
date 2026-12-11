@@ -116,6 +116,21 @@ async fn edit_watchlist(
 }
 
 #[tauri::command]
+fn chart_layers(
+    store: tauri::State<'_, Mutex<Store>>,
+    prefs: Option<crypto_coin_tool::store::ChartLayers>,
+) -> Result<crypto_coin_tool::store::ChartLayers, String> {
+    let mut store = store.lock().unwrap();
+    if let Some(value) = prefs {
+        store.edit(|config| {
+            config.chart_layers = value;
+            Ok(())
+        })?;
+    }
+    Ok(store.config().chart_layers)
+}
+
+#[tauri::command]
 async fn hourly_history(
     market: tauri::State<'_, Arc<Market>>,
     symbol: String,
@@ -390,6 +405,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_watchlist,
             hourly_history,
+            chart_layers,
             chart_stream::chart_subscription,
             search_pairs,
             edit_watchlist,

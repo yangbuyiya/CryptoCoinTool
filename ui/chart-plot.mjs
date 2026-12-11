@@ -1,4 +1,5 @@
 import {priceText} from './trend-view.mjs';
+import {centerGeometry} from './generated/trend-engine.mjs';
 import {chartWindow,zoomAt} from './chart-viewport.mjs';
 import {levelsFor,createLabels} from './chart-levels.mjs';
 
@@ -39,7 +40,37 @@ export function layout(width,height,rows,layers,reserve=0,extra=[]) {
 
 export function createPlot(root,activate) {
   const canvas=root.querySelector('svg'), readout=document.querySelector('#chart-readout');
-  const [grid,bands,candles,indicators,last,legend,cursor]=Array.from({length:7},()=>svg(canvas,'g'));
+  const [grid,structures,bands,candles,indicators,last,legend,cursor]=Array.from({length:8},()=>svg(canvas,'g'));
+  const clip=svg(svg(svg(canvas,'defs'),'clipPath',{id:'structure-clip'}),'rect');
+  set(structures,{'clip-path':'url(#structure-clip)'});
+  function drawStructures(result){
+    structures.replaceChildren();
+    const {x,y,right,reserve,step,low,high,main}=geom;
+    const viewport={...span,left:9,right:right-reserve,top:15,bottom:main-15,step,minPrice:low,maxPrice:high};
+    set(clip,{x:8,y:1,width:viewport.right-8,height:main-2});
+    if(options.centers) for(const [kind,items,paint] of [
+      ['笔中枢',result.strokeCenters,'var(--fast)'],['线段中枢',result.centers,'var(--slow)']]){
+      for(const center of items){
+        const box=centerGeometry(center,viewport);
+        if(!box)continue;
+        const {x,y,width,height,visibleTop,visibleBottom}=box;
+        const rect=svg(structures,'rect',{x,y,width,height,fill:paint,'fill-opacity':.08,stroke:paint,
+          'data-center':kind,'stroke-dasharray':kind==='笔中枢'?'3 3':'none'});
+        svg(rect,'title').textContent=kind;
+        if(width>50)label(structures,x+2,kind==='笔中枢'?visibleTop-3:visibleBottom+10,kind,paint);
+      }
+    }
+    for(const key of ['strokes','segments']){
+      if(!options[key])continue;
+      const segment=key==='segments';
+      for(const {from,to,confirmed} of result[key]){
+        if(!confirmed || to.index<span.start || from.index>=span.end)continue;
+        const point=p=>x(p.index-span.start)+' '+y(p.price);
+        path(structures,'M'+point(from)+'L'+point(to),segment?'var(--slow)':'var(--fast)',
+          {'data-structure':key,'stroke-width':segment?2:1.1});
+      }
+    }
+  }
   const labels=createLabels(root,tag=>activate(tag,current));
   const side=document.querySelector('#chart-side');
   let manual;
@@ -54,7 +85,8 @@ export function createPlot(root,activate) {
     }
     if(!sides.includes(manual))manual=undefined;
     side.value=manual??f?.direction??'';
-    side.hidden=!sides.length || anchor!==null;
+    side.hidden=!options.plans || !sides.length || anchor!==null;
+    if(!options.plans)return [];
     return levelsFor(view,manual,anchor!==null);
   }
   function drawLevels(tags){
@@ -236,7 +268,7 @@ export function createPlot(root,activate) {
     if(!rows.length){geom=null;labels([]);read();return;}
     const reserve=tags.length?Math.max(168,...tags.map(t=>(t.range?.map(priceText).join(' – ')??'').length*6.3+38)):0;
     geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,tags.flatMap(t=>[t.price,...(t.range??[])]));
-    drawGrid();drawSeries();drawPrice();drawLevels(tags);read();
+    drawGrid();drawStructures(view.entry.result);drawSeries();drawPrice();drawLevels(tags);read();
   }
   return {draw};
 }

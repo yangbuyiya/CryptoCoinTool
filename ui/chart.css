@@ -38,6 +38,13 @@
 #chart-plot svg.dragging { cursor:grabbing; }
 #chart-side { align-self:center; font-size:11px; border-radius:4px; padding:2px; background:var(--raised); border:1px solid var(--edge); }
 [data-panel="rules"] #chart-side { display:none; }
+[data-panel="rules"] #chart-layers { display:none; }
+#chart-layers { position:relative; align-self:center; font-size:11px; }
+#chart-layers summary { cursor:pointer; padding:4px; color:var(--link); }
+#chart-layers > div { position:absolute; right:0; top:100%; z-index:5; background:var(--raised); padding:6px; width:135px;
+  border:1px solid var(--edge); border-radius:6px; box-shadow:0 8px 28px #0005; }
+#chart-layers label { display:flex; align-items:center; gap:7px; padding:5px; cursor:pointer; }
+#chart-layers input { margin:0; width:14px; height:14px; accent-color:var(--blue); }
 .chart-levels > * {
   position:absolute; display:flex; flex-direction:column; justify-content:center;
   text-align:left; min-height:0; padding:1px 6px; font-size:10px; line-height:13px;

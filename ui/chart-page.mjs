@@ -23,7 +23,38 @@ const plot=createPlot($('plot'),(tag,view)=>{
   const detail=alertDraft(view.symbol,tag.side,tag.id,tag.price,view.entry.closedAtMs,view.interval);
   window.dispatchEvent(new CustomEvent('trend-set-alert',{detail}));
 });
-const layers={volume:true,macd:true};
+const layers={};
+const menu=document.createElement('details');
+menu.id='chart-layers';
+menu.innerHTML='<summary>图层</summary><div></div>';
+$('minimize').before(menu);
+let saving=Promise.resolve();
+function setLayer(key,value){
+  layers[key]=value;
+  menu.querySelector('input[name='+key+']').checked=value;
+  $(key)?.setAttribute('aria-pressed',String(value));
+  redraw();
+  const prefs={...layers};
+  saving=saving.then(()=>native.core.invoke('chart_layers',{prefs})).catch(error=>{
+    status.textContent=String(error);status.parentElement.hidden=false;
+  });
+}
+const preferences=native.core.invoke('chart_layers').then(prefs=>{
+  Object.assign(layers,prefs);
+  for(const [key,name] of Object.entries({strokes:'笔',segments:'线段',centers:'笔 / 线段中枢',plans:'方案价位',volume:'成交量',macd:'MACD'})){
+    const row=document.createElement('label'),box=document.createElement('input');
+    box.type='checkbox';box.name=key;box.checked=layers[key];
+    box.onchange=()=>setLayer(key,box.checked);
+    $(key)?.setAttribute('aria-pressed',String(layers[key]));
+    row.append(box,name);menu.lastChild.append(row);
+  }
+});
+document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.open=false;});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && menu.open){
+    e.preventDefault();e.stopImmediatePropagation();menu.open=false;menu.firstChild.focus();
+  }
+},true);
 const direction=side=>({long:'偏多',short:'偏空',neutral:'方向待明'})[side]||'数据不足';
 let latest;
 function redraw(){
@@ -31,11 +62,7 @@ function redraw(){
 }
 new ResizeObserver(redraw).observe($('plot'));
 for(const key of ['volume','macd']){
-  $(key).onclick=()=>{
-    layers[key]=!layers[key];
-    $(key).setAttribute('aria-pressed',String(layers[key]));
-    redraw();
-  };
+  $(key).onclick=()=>setLayer(key,!layers[key]);
 }
 function render(view){
   const {quote,entry}=view, result=entry?.result;
@@ -62,6 +89,7 @@ const controller=createChartController({
 });
 retry.onclick=controller.retry;
 const events=Promise.all([
+  preferences,
   native.event.listen('chart-kline',({payload})=>controller.receive(payload)),
   native.event.listen('trend-minimized',({payload})=>{minimized=payload;sync();}),
 ]);
@@ -81,4 +109,4 @@ $('interval').onchange=()=>{controller.hide();sync();};
 window.addEventListener('tick-quotes',e=>controller.quote(e.detail));
 window.addEventListener('online',controller.retry);
 export function open(pair){selected=pair;return sync();}
-export function hide(){selected=undefined;revision++;controller.hide();}
+export function hide(){menu.open=false;selected=undefined;revision++;controller.hide();}
