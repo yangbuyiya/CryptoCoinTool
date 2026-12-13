@@ -25,10 +25,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 struct Preview {
     first: Option<Row>,
     count: usize,
+    /// 隐身模式下只画应用名，不显示任何行情内容。
+    neutral: bool,
 }
 static PREVIEW: Mutex<Preview> = Mutex::new(Preview {
     first: None,
     count: 0,
+    neutral: false,
 });
 const REFRESH_PREVIEW: u32 = WM_APP + 73;
 const RETRY_ID: u32 = 41;
@@ -51,10 +54,11 @@ thread_local! {
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
 }
 
-pub fn update(window: &tauri::WebviewWindow, rows: &[Row]) {
+pub fn update(window: &tauri::WebviewWindow, rows: &[Row], neutral: bool) {
     let data = Preview {
         first: rows.first().cloned(),
         count: rows.len(),
+        neutral,
     };
     let mut current = PREVIEW.lock().unwrap();
     if *current == data {
@@ -223,7 +227,7 @@ unsafe extern "system" fn window_message(
                         let path =
                             std::path::PathBuf::from(config).with_file_name("taskbar-preview.json");
                         let toolbar = TOOLBAR.with_borrow(|s| s.as_ref().map(|b| b.visible));
-                        let trace = serde_json::json!({"first": data.first, "count":data.count, "bounds":thumbnail_bounds(lparam),"dpi":GetDpiForWindow(hwnd),"retry":toolbar});
+                        let trace = serde_json::json!({"first": data.first, "count":data.count, "neutral":data.neutral, "bounds":thumbnail_bounds(lparam),"dpi":GetDpiForWindow(hwnd),"retry":toolbar});
                         let _ = std::fs::write(path, trace.to_string());
                     }
                     return 0;
@@ -373,6 +377,29 @@ fn render(data: &Preview, max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
         let muted = 0x00a79a95;
         let amber = 0x0042b4ff;
         let x = width - pad;
+        if data.neutral {
+            // 隐身模式：缩略图只有应用名与恢复提示，不出现任何行情内容。
+            line("刻度 TICK", pad, 24, x, 68, 16, DT_LEFT, fg);
+            line(
+                "点击任务栏图标恢复小窗",
+                pad,
+                78,
+                x,
+                118,
+                11,
+                DT_CENTER,
+                muted,
+            );
+            SelectObject(dc.0, previous);
+            GdiFlush();
+            for pixel in slice::from_raw_parts_mut(bits.cast::<u8>(), len)
+                .as_chunks_mut::<4>()
+                .0
+            {
+                pixel[3] = 255;
+            }
+            return Some(bitmap);
+        }
         if let Some(row) = &data.first {
             let time = row
                 .time_ms
@@ -597,8 +624,10 @@ mod tests {
                 stale: true,
                 time_ms: Some(1000),
                 connection: crypto_coin_tool::market::Connection::Offline,
+                spark: None,
             }),
             count: 3,
+            neutral: false,
         };
         for (dpi, width, height) in [(96, 150, 94), (144, 225, 141), (192, 300, 188)] {
             let bounds = thumbnail_bounds(((width << 16) | height) as isize);
@@ -616,6 +645,40 @@ mod tests {
             }
             assert_eq!(size.bmBitsPixel, 32);
             assert!(size.bmWidth <= width && size.bmHeight <= height);
+        }
+    }
+
+    #[test]
+    fn neutral_preview_renders_without_market_content() {
+        let preview = Preview {
+            first: Some(Row {
+                symbol: "BTCUSDT".into(),
+                base: "BTC".into(),
+                price: Some("123,456.78".into()),
+                change: Some("+2.00%".into()),
+                negative: false,
+                stale: false,
+                time_ms: Some(1000),
+                connection: crypto_coin_tool::market::Connection::Live,
+                spark: None,
+            }),
+            count: 5,
+            neutral: true,
+        };
+        for dpi in [96, 144, 192] {
+            let bitmap = render(&preview, [150, 94], dpi).expect("中性预览应可渲染");
+            let mut size = BITMAP::default();
+            unsafe {
+                assert_ne!(
+                    GetObjectW(
+                        bitmap.0,
+                        std::mem::size_of_val(&size) as i32,
+                        (&raw mut size).cast()
+                    ),
+                    0
+                );
+            }
+            assert!(size.bmWidth <= 150 && size.bmHeight <= 94);
         }
     }
 

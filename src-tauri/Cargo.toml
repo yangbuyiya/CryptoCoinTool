@@ -15,9 +15,10 @@ futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["default-tls", "json"] }
 tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
 tokio-tungstenite = { version = "0.28", features = ["native-tls"] }
-tauri = { version = "2.12.7", features = ["tray-icon"] }
+tauri = { version = "2.12.7", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
+tauri-plugin-global-shortcut = "2"
 
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

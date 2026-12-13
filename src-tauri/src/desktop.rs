@@ -1,24 +1,95 @@
+use crypto_coin_tool::store::{Presentation, Store};
+use std::sync::Mutex;
 use tauri::Emitter;
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     App, AppHandle, Manager,
 };
 
 pub const APP_TITLE: &str = "刻度 TICK";
 
+fn mode_label(mode: Presentation) -> &'static str {
+    match mode {
+        Presentation::Default => "默认看板",
+        Presentation::Subtle => "低调",
+        Presentation::Strip => "隐身条",
+        Presentation::Trace => "痕迹",
+    }
+}
+
+fn mode_item_id(mode: Presentation) -> &'static str {
+    match mode {
+        Presentation::Default => "mode-default",
+        Presentation::Subtle => "mode-subtle",
+        Presentation::Strip => "mode-strip",
+        Presentation::Trace => "mode-trace",
+    }
+}
+
+fn build_menu(handle: &AppHandle, current: Presentation) -> tauri::Result<Menu<tauri::Wry>> {
+    let restore = MenuItem::with_id(handle, "restore", "打开行情小窗", true, None::<&str>)?;
+    let hide = MenuItem::with_id(handle, "hide", "隐藏小窗", true, None::<&str>)?;
+    let exit = MenuItem::with_id(handle, "exit", "退出刻度 TICK", true, None::<&str>)?;
+    let default = mode_item(handle, Presentation::Default, current)?;
+    let subtle = mode_item(handle, Presentation::Subtle, current)?;
+    let strip = mode_item(handle, Presentation::Strip, current)?;
+    let trace = mode_item(handle, Presentation::Trace, current)?;
+    let modes = Submenu::with_id_and_items(
+        handle,
+        "modes",
+        "展示模式",
+        true,
+        &[&default, &subtle, &strip, &trace],
+    )?;
+    Menu::with_items(handle, &[&restore, &modes, &hide, &exit])
+}
+
+fn mode_item(
+    handle: &AppHandle,
+    mode: Presentation,
+    current: Presentation,
+) -> tauri::Result<CheckMenuItem<tauri::Wry>> {
+    CheckMenuItem::with_id(
+        handle,
+        mode_item_id(mode),
+        mode_label(mode),
+        true,
+        mode == current,
+        None::<&str>,
+    )
+}
+
 pub fn setup_tray(app: &App) -> tauri::Result<()> {
-    let restore = MenuItem::with_id(app, "restore", "打开行情小窗", true, None::<&str>)?;
-    let exit = MenuItem::with_id(app, "exit", "退出刻度 TICK", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&restore, &exit])?;
+    let presentation = app
+        .state::<Mutex<Store>>()
+        .lock()
+        .unwrap()
+        .config()
+        .display
+        .presentation;
+    let menu = build_menu(app.handle(), presentation)?;
     let mut tray = TrayIconBuilder::with_id("quotes")
         .menu(&menu)
         .tooltip(APP_TITLE)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "restore" => restore_window(app),
+            "hide" => crate::boss_hotkey::toggle_window(app),
             "exit" => crate::widget_window::exit_app(app),
-            _ => {}
+            id => {
+                if let Some(mode) = match id {
+                    "mode-default" => Some(Presentation::Default),
+                    "mode-subtle" => Some(Presentation::Subtle),
+                    "mode-strip" => Some(Presentation::Strip),
+                    "mode-trace" => Some(Presentation::Trace),
+                    _ => None,
+                } {
+                    if let Err(error) = crate::widget_window::switch_presentation(app, mode) {
+                        eprintln!("无法切换展示模式：{error}");
+                    }
+                }
+            }
         })
         .on_tray_icon_event(|tray, event| {
             if matches!(
@@ -37,6 +108,28 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// 展示模式变化后重建托盘菜单，同步勾选状态。
+pub fn rebuild_tray_menu(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id("quotes") else {
+        return;
+    };
+    let presentation = app
+        .state::<Mutex<Store>>()
+        .lock()
+        .unwrap()
+        .config()
+        .display
+        .presentation;
+    match build_menu(app, presentation) {
+        Ok(menu) => {
+            if let Err(error) = tray.set_menu(Some(menu)) {
+                eprintln!("无法更新托盘菜单：{error}");
+            }
+        }
+        Err(error) => eprintln!("无法重建托盘菜单：{error}"),
+    }
 }
 
 pub fn restore_window(app: &AppHandle) {

@@ -1,11 +1,14 @@
-use crypto_coin_tool::store::{DisplayPrefs, Store, WindowSettings};
+use crypto_coin_tool::store::{DisplayPrefs, Presentation, Store, WindowSettings};
 use serde::Deserialize;
 use std::{sync::Mutex, time::Duration};
 use tauri::{
-    App, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow, WindowEvent,
+    App, AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow,
+    WindowEvent,
 };
 
 const MIN_OPACITY: u8 = 45;
+/// 悬停卡片申报尺寸缺失时的兜底尺寸。
+const CARD_DEFAULT: [f64; 2] = [300.0, 220.0];
 
 #[derive(Clone, Copy)]
 struct QuoteGeometry {
@@ -28,6 +31,7 @@ struct PanelState {
 #[serde(rename_all = "camelCase")]
 pub enum Panel {
     Quotes,
+    Card,
     Manage,
     Settings,
     Rules,
@@ -35,6 +39,11 @@ pub enum Panel {
     Focus,
     Editor,
     History,
+}
+
+/// 当前生效的展示模式：默认模式走原有几何，其余按右上角对齐。
+fn presentation_of(store: State<'_, Mutex<Store>>) -> Presentation {
+    store.lock().unwrap().config().display.presentation
 }
 
 fn window_minimum(free_resize: bool, chart: bool) -> Option<LogicalSize<u32>> {
@@ -48,8 +57,14 @@ fn window_minimum(free_resize: bool, chart: bool) -> Option<LogicalSize<u32>> {
 }
 
 #[tauri::command]
-pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
+pub fn set_panel(
+    window: WebviewWindow,
+    store: State<'_, Mutex<Store>>,
+    panel: Panel,
+    size: Option<[f64; 2]>,
+) -> tauri::Result<()> {
     let free_resize = window_settings(window.state()).free_resize;
+    let stealth_anchor = presentation_of(store) != Presentation::Default;
     let panels = window.state::<Panels>();
     let mut saved = panels.0.lock().unwrap();
     let maximized = window.is_maximized()?;
@@ -78,9 +93,19 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
         Panel::Chart | Panel::Focus => saved.chart,
         _ => None,
     };
-    let anchor = previous.unwrap_or(home);
+    let anchor = if stealth_anchor {
+        // 非默认模式：始终按「当前」右上角对齐。悬停展开卡片时记录的 home
+        // 还是拖动前的位置；拖动卡片（或对话框）之后若沿用 home，收起时
+        // 就会跳回拖动前，丢掉这次拖动。
+        current
+    } else {
+        previous.unwrap_or(home)
+    };
     let target = match panel {
         Panel::Quotes => home.logical(),
+        Panel::Card => size
+            .filter(|[width, height]| *width >= 80.0 && *height >= 40.0)
+            .unwrap_or(CARD_DEFAULT),
         Panel::Chart | Panel::Focus => previous
             .map(QuoteGeometry::logical)
             .unwrap_or([800.0, 560.0]),
@@ -109,6 +134,12 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
     if minimum.is_some() {
         window.set_min_size(None::<tauri::PhysicalSize<u32>>)?;
     }
+    let anchor_width = anchor.size.width;
+    let mut anchor = [anchor.position.x, anchor.position.y];
+    if stealth_anchor {
+        // 非默认模式与其卡片、对话框都按右上角对齐，顶部保持不动。
+        anchor[0] = right_aligned_anchor(anchor[0], anchor_width, size.width);
+    }
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
         let frame = [
@@ -128,7 +159,7 @@ pub fn set_panel(window: WebviewWindow, panel: Panel) -> tauri::Result<()> {
             size.height = size.height.min(work_height);
         }
         if let Some([x, y]) = fit_window(
-            [anchor.position.x, anchor.position.y],
+            anchor,
             [size.width + frame[0], size.height + frame[1]],
             [area.position.x, area.position.y],
             [area.size.width, area.size.height],
@@ -169,6 +200,9 @@ pub fn set_quote_preset(
     store: State<'_, Mutex<Store>>,
     size: [u32; 2],
 ) -> Result<(), String> {
+    if presentation_of(store.clone()) != Presentation::Default {
+        return Err("请先切换回默认模式，再调整窗口尺寸".into());
+    }
     if !matches!(size, [312, 180] | [280, 140]) {
         return Err("不支持的窗口尺寸".into());
     }
@@ -219,6 +253,227 @@ pub fn window_settings(store: State<'_, Mutex<Store>>) -> WindowSettings {
 #[tauri::command]
 pub fn display_prefs(store: State<'_, Mutex<Store>>) -> DisplayPrefs {
     store.lock().unwrap().config().display.clone()
+}
+
+/// 非默认模式由前端按内容申报窗口尺寸：右上角保持不动，夹紧到工作区。
+#[tauri::command]
+pub fn fit_presentation(
+    window: WebviewWindow,
+    store: State<'_, Mutex<Store>>,
+    size: [f64; 2],
+) -> Result<(), String> {
+    if presentation_of(store.clone()) == Presentation::Default {
+        return Err("默认模式不支持内容申报尺寸".into());
+    }
+    // 卡片或对话框打开时以面板尺寸为准，忽略申报。
+    if window.state::<Panels>().0.lock().unwrap().home.is_some() {
+        return Ok(());
+    }
+    let width = size[0].clamp(60.0, 640.0);
+    let height = size[1].clamp(12.0, 240.0);
+    resize_top_right(&window, LogicalSize::new(width, height))
+}
+
+/// 切换展示模式：保存配置、重排窗口、更新托盘菜单并广播事件。
+pub fn switch_presentation(
+    app: &AppHandle,
+    presentation: Presentation,
+) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or("行情窗口不存在")?
+        .clone();
+    let store = app.state::<Mutex<Store>>();
+    let previous = store.lock().unwrap().config().display.presentation;
+    if previous == presentation {
+        // 重复选择当前模式（托盘或设置页）：不重排，避免窗口跳回默认面板位置。
+        return Ok(());
+    }
+    store.lock().unwrap().edit(|config| {
+        config.display.presentation = presentation;
+        Ok(())
+    })?;
+    apply_presentation(&window, presentation, previous == Presentation::Default)?;
+    crate::desktop::rebuild_tray_menu(app);
+    let _ = app.emit("presentation-changed", presentation);
+    Ok(())
+}
+
+/// 应用展示模式的窗口外观与几何：非默认模式关闭自由缩放和描边；
+/// 面板栈复位，前端同步关闭对话框。从默认模式进入时与默认面板记录的
+/// 右上角对齐；隐身形态之间切换时保持当前右上角，不跳位置。
+fn apply_presentation(
+    window: &WebviewWindow,
+    presentation: Presentation,
+    from_default: bool,
+) -> Result<(), String> {
+    {
+        let panels = window.state::<Panels>();
+        *panels.0.lock().unwrap() = PanelState::default();
+    }
+    match presentation.baseline_size() {
+        Some((width, height)) => {
+            window.set_resizable(false).map_err(|e| e.to_string())?;
+            window.set_shadow(false).map_err(|e| e.to_string())?;
+            window
+                .set_min_size(None::<LogicalSize<u32>>)
+                .map_err(|e| e.to_string())?;
+            let (right, top) = if from_default {
+                let settings = window_settings(window.state());
+                saved_anchor(window, &settings)?
+            } else {
+                current_anchor(window)?
+            };
+            place_right_aligned(
+                window,
+                LogicalSize::new(f64::from(width), f64::from(height)),
+                right,
+                top,
+            )
+        }
+        None => restore_default_geometry(window),
+    }
+}
+
+/// 当前窗口的右上角（内尺寸口径，与 `resize_top_right` 一致）。
+fn current_anchor(window: &WebviewWindow) -> Result<(i64, i32), String> {
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let inner = window.inner_size().map_err(|e| e.to_string())?;
+    Ok((i64::from(position.x) + i64::from(inner.width), position.y))
+}
+
+/// 默认面板记录的右上角锚点：`config.window` 表示默认模式几何。
+fn saved_anchor(
+    window: &WebviewWindow,
+    settings: &WindowSettings,
+) -> Result<(i64, i32), String> {
+    if let Some([x, y]) = settings.position {
+        let width = settings.size.map_or(312, |[width, _]| width);
+        return Ok((i64::from(x) + i64::from(width), y));
+    }
+    // 首次运行没有记录：用主显示器工作区右上角。
+    let monitor = window.primary_monitor().map_err(|e| e.to_string())?;
+    let area = monitor.as_ref().map(|monitor| monitor.work_area().clone());
+    Ok(match area {
+        Some(area) => (
+            i64::from(area.position.x) + i64::from(area.size.width),
+            area.position.y + 48,
+        ),
+        None => (1200, 48),
+    })
+}
+
+/// 把窗口缩放到 logical 尺寸并让右上角对齐到 (right, top)，夹紧到所在工作区。
+fn place_right_aligned(
+    window: &WebviewWindow,
+    logical: LogicalSize<f64>,
+    right: i64,
+    top: i32,
+) -> Result<(), String> {
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    resize_top_right_inner(window, logical.to_physical::<u32>(scale), right, top)
+}
+
+/// 行情主面板上按内容申报尺寸：右上角保持不动。
+fn resize_top_right(window: &WebviewWindow, logical: LogicalSize<f64>) -> Result<(), String> {
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let size = logical.to_physical::<u32>(scale);
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let current = window.inner_size().map_err(|e| e.to_string())?;
+    let right = i64::from(position.x) + i64::from(current.width);
+    resize_top_right_inner(window, size, right, position.y)
+}
+
+fn resize_top_right_inner(
+    window: &WebviewWindow,
+    size: tauri::PhysicalSize<u32>,
+    right: i64,
+    top: i32,
+) -> Result<(), String> {
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    let target_x = i32::try_from(right - i64::from(size.width)).unwrap_or(0);
+    let preferred = monitors
+        .iter()
+        .find(|m| contains_point([target_x, top], [m.position().x, m.position().y], [m.size().width, m.size().height]))
+        .cloned()
+        .or_else(|| window.current_monitor().ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let mut anchor = [target_x, top];
+    if let Some(area) = preferred.as_ref().map(|monitor| monitor.work_area()) {
+        if let Some([x, y]) = fit_window(
+            anchor,
+            [size.width, size.height],
+            [area.position.x, area.position.y],
+            [area.size.width, area.size.height],
+            true,
+        ) {
+            anchor = [x, y];
+        }
+    }
+    window.set_size(size).map_err(|e| e.to_string())?;
+    window
+        .set_position(PhysicalPosition::new(anchor[0], anchor[1]))
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// 切回默认模式：恢复自由缩放、描边与 `config.window` 记录的几何。
+fn restore_default_geometry(window: &WebviewWindow) -> Result<(), String> {
+    let settings = window_settings(window.state());
+    window.set_resizable(true).map_err(|e| e.to_string())?;
+    window.set_shadow(true).map_err(|e| e.to_string())?;
+    match window_minimum(settings.free_resize, false) {
+        Some(minimum) => window
+            .set_min_size(Some(minimum))
+            .map_err(|e| e.to_string())?,
+        None => window
+            .set_min_size(None::<LogicalSize<u32>>)
+            .map_err(|e| e.to_string())?,
+    }
+    place_at_saved(window, &settings).map_err(|e| e.to_string())
+}
+
+/// 按保存的位置与尺寸放置窗口（setup 与切回默认模式共用）。
+fn place_at_saved(window: &WebviewWindow, settings: &WindowSettings) -> tauri::Result<()> {
+    let [width, height] = settings
+        .size
+        .filter(|[width, height]| *width > 0 && *height > 0)
+        .unwrap_or([312, 180]);
+    let logical = LogicalSize::new(width, height);
+    window.set_size(logical)?;
+    if let Some(saved) = settings.position {
+        let logical_size = window
+            .outer_size()?
+            .to_logical::<f64>(window.scale_factor()?);
+        let monitors = window.available_monitors()?;
+        let place_on = |monitor: &tauri::Monitor, keep_monitor| {
+            let size = logical_size.to_physical::<u32>(monitor.scale_factor());
+            let area = monitor.work_area();
+            fit_window(
+                saved,
+                [size.width, size.height],
+                [area.position.x, area.position.y],
+                [area.size.width, area.size.height],
+                keep_monitor,
+            )
+        };
+        let position = monitors
+            .iter()
+            .find(|monitor| {
+                let origin = monitor.position();
+                let size = monitor.size();
+                contains_point(saved, [origin.x, origin.y], [size.width, size.height])
+            })
+            .and_then(|monitor| place_on(monitor, true))
+            .or_else(|| monitors.iter().find_map(|monitor| place_on(monitor, false)));
+        if let Some([x, y]) = position {
+            window.set_position(PhysicalPosition::new(x, y))?;
+            window.set_size(logical)?;
+        } else {
+            window.center()?;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -303,6 +558,12 @@ pub fn exit_app(app: &tauri::AppHandle) {
 
 pub fn save_before_exit(app: &tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
+        // 非默认模式不触碰 `config.window`：其中保存的是默认模式的几何。
+        if window.state::<Mutex<Store>>().lock().unwrap().config().display.presentation
+            != Presentation::Default
+        {
+            return Ok(());
+        }
         let saved = window.state::<Panels>().0.lock().unwrap().home;
         if let Some(home) = saved {
             let logical = home.size.to_logical::<u32>(home.scale);
@@ -324,47 +585,27 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     };
     app.manage(Panels::default());
     let settings = window_settings(app.state());
+    let presentation = display_prefs(app.state()).presentation;
     window.set_always_on_top(settings.always_on_top)?;
-    if let Some(minimum) = window_minimum(settings.free_resize, false) {
-        window.set_min_size(Some(minimum))?;
-    }
-    let [width, height] = settings
-        .size
-        .filter(|[width, height]| *width > 0 && *height > 0)
-        .unwrap_or([312, 180]);
-    let logical = LogicalSize::new(width, height);
-    window.set_size(logical)?;
-    if let Some(saved) = settings.position {
-        let logical_size = window
-            .outer_size()?
-            .to_logical::<f64>(window.scale_factor()?);
-        let monitors = window.available_monitors()?;
-        let place_on = |monitor: &tauri::Monitor, keep_monitor| {
-            let size = logical_size.to_physical::<u32>(monitor.scale_factor());
-            let area = monitor.work_area();
-            fit_window(
-                saved,
-                [size.width, size.height],
-                [area.position.x, area.position.y],
-                [area.size.width, area.size.height],
-                keep_monitor,
-            )
-        };
-        let position = monitors
-            .iter()
-            .find(|monitor| {
-                let origin = monitor.position();
-                let size = monitor.size();
-                contains_point(saved, [origin.x, origin.y], [size.width, size.height])
-            })
-            .and_then(|monitor| place_on(monitor, true))
-            .or_else(|| monitors.iter().find_map(|monitor| place_on(monitor, false)));
-        if let Some([x, y]) = position {
-            window.set_position(PhysicalPosition::new(x, y))?;
-            window.set_size(logical)?;
-        } else {
-            window.center()?;
+    if let Some((width, height)) = presentation.baseline_size() {
+        // 启动即处于非默认模式：关闭自由缩放与描边，与默认位置右上对齐。
+        window.set_resizable(false)?;
+        window.set_shadow(false)?;
+        window.set_min_size(None::<LogicalSize<u32>>)?;
+        let (right, top) = saved_anchor(&window, &settings).unwrap_or((1200, 48));
+        if let Err(error) = place_right_aligned(
+            &window,
+            LogicalSize::new(f64::from(width), f64::from(height)),
+            right,
+            top,
+        ) {
+            eprintln!("无法按展示模式放置窗口：{error}");
         }
+    } else {
+        if let Some(minimum) = window_minimum(settings.free_resize, false) {
+            window.set_min_size(Some(minimum))?;
+        }
+        place_at_saved(&window, &settings)?;
     }
     let (positions, mut changes) = tokio::sync::watch::channel(());
     let moved_window = window.clone();
@@ -409,6 +650,18 @@ fn save_current_position(window: &WebviewWindow) {
 }
 
 fn persist_current_position(window: &WebviewWindow) -> Result<(), String> {
+    // 非默认模式的几何不写回：`config.window` 只表示默认模式的面板。
+    if window
+        .state::<Mutex<Store>>()
+        .lock()
+        .unwrap()
+        .config()
+        .display
+        .presentation
+        != Presentation::Default
+    {
+        return Ok(());
+    }
     if window.state::<Panels>().0.lock().unwrap().home.is_some()
         || window.is_minimized().unwrap_or(true)
     {
@@ -440,6 +693,14 @@ fn contains_point(point: [i32; 2], origin: [i32; 2], size: [u32; 2]) -> bool {
     })
 }
 
+/// 右上角对齐：保持锚点右上角不动，换算新尺寸下的左上角 x。
+fn right_aligned_anchor(anchor_x: i32, anchor_width: u32, new_width: u32) -> i32 {
+    i32::try_from(
+        i64::from(anchor_x) + i64::from(anchor_width) - i64::from(new_width),
+    )
+    .unwrap_or(anchor_x)
+}
+
 fn fit_window(
     saved: [i32; 2],
     window: [u32; 2],
@@ -462,8 +723,20 @@ fn fit_window(
 
 #[cfg(test)]
 mod tests {
-    use super::{contains_point, fit_window};
+    use super::{contains_point, fit_window, right_aligned_anchor};
     use tauri::LogicalSize;
+
+    #[test]
+    fn right_alignment_keeps_the_top_right_corner_fixed() {
+        // 默认面板右上角在 1000+312；低调/隐身条/痕迹各自对齐后顶部不动。
+        assert_eq!(right_aligned_anchor(1000, 312, 164), 1148);
+        assert_eq!(right_aligned_anchor(1000, 312, 156), 1156);
+        assert_eq!(right_aligned_anchor(1000, 312, 142), 1170);
+        // 卡片比锚点宽时向左扩展，右边缘仍在原处。
+        assert_eq!(right_aligned_anchor(1000, 156, 300), 856);
+        // 换算溢出时保留原锚点。
+        assert_eq!(right_aligned_anchor(i32::MAX, u32::MAX, 1), i32::MAX);
+    }
 
     #[test]
     fn restores_negative_monitor_positions_and_clamps_edges() {

@@ -4,7 +4,7 @@ use crypto_coin_tool::{
     alerts,
     market::{self, Market, Quote},
     quotes::{self, Row},
-    store::{Comparison, Origin, Pair, Rule, RuleKind, Store, Trigger},
+    store::{Comparison, Origin, Pair, Presentation, Rule, RuleKind, Store, Trigger},
     watchlist::{self, WatchlistEdit},
 };
 use rust_decimal::Decimal;
@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 
 #[cfg(debug_assertions)]
 mod acceptance;
+mod boss_hotkey;
 mod chart_stream;
 mod desktop;
 #[cfg(windows)]
@@ -218,6 +219,23 @@ fn demo_chart_state(window: tauri::WebviewWindow, restore: bool) -> Result<Optio
     Ok(window.state::<chart_stream::ChartStream>().session())
 }
 
+#[tauri::command]
+fn set_presentation(
+    app: tauri::AppHandle,
+    presentation: Presentation,
+) -> Result<(), String> {
+    widget_window::switch_presentation(&app, presentation)
+}
+
+#[tauri::command]
+fn set_boss_hotkey(
+    app: tauri::AppHandle,
+    store: tauri::State<'_, Mutex<Store>>,
+    hotkey: Option<String>,
+) -> Result<(), String> {
+    boss_hotkey::set_hotkey(&app, &store, hotkey)
+}
+
 fn handle_quote(
     app: &tauri::AppHandle,
     market: &Market,
@@ -251,12 +269,25 @@ fn handle_quote(
 }
 
 fn deliver_alerts(app: &tauri::AppHandle, records: &[Trigger]) {
+    // 隐身条与痕迹模式不发系统通知：delivery 记为 None，触发记录照常写入。
+    let stealth = app
+        .state::<Mutex<Store>>()
+        .lock()
+        .unwrap()
+        .config()
+        .display
+        .presentation
+        .is_stealth();
     for item in records {
-        let delivery = match desktop::notify(app, item) {
-            Ok(()) => crypto_coin_tool::store::Delivery::Sent,
-            Err(error) => {
-                eprintln!("通知提交失败：{error}");
-                crypto_coin_tool::store::Delivery::Failed
+        let delivery = if stealth {
+            None
+        } else {
+            match desktop::notify(app, item) {
+                Ok(()) => Some(crypto_coin_tool::store::Delivery::Sent),
+                Err(error) => {
+                    eprintln!("通知提交失败：{error}");
+                    Some(crypto_coin_tool::store::Delivery::Failed)
+                }
             }
         };
         let store = app.state::<Mutex<Store>>();
@@ -266,7 +297,7 @@ fn deliver_alerts(app: &tauri::AppHandle, records: &[Trigger]) {
                 .iter_mut()
                 .find(|r| r.rule_id == item.rule_id && r.time_ms == item.time_ms)
             {
-                record.delivery = Some(delivery);
+                record.delivery = delivery;
             }
             Ok(())
         });
@@ -281,12 +312,20 @@ fn deliver_alerts(app: &tauri::AppHandle, records: &[Trigger]) {
 
 fn read_rows(store: &Mutex<Store>, market: &Market) -> Vec<Row> {
     let store = store.lock().unwrap();
-    quotes::rows(
+    let presentation = store.config().display.presentation;
+    let mut rows = quotes::rows(
         &store.config().watchlist,
         &market.quotes(),
         market::now_ms(),
         market.connection(),
-    )
+    );
+    // 走势线缓存只在非默认模式下随事件下发，默认模式事件内容保持不变。
+    if presentation != Presentation::Default {
+        for row in &mut rows {
+            row.spark = market.spark(&row.symbol);
+        }
+    }
+    rows
 }
 
 fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
@@ -296,7 +335,20 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
         let mut previous_minimized = None;
         loop {
             let rows = read_rows(&app.state::<Mutex<Store>>(), &app.state::<Arc<Market>>());
-            let title = quotes::summary(&rows, desktop::APP_TITLE);
+            // 隐身模式下任务栏标题固定为应用名，不出现任何行情内容。
+            let stealth = app
+                .state::<Mutex<Store>>()
+                .lock()
+                .unwrap()
+                .config()
+                .display
+                .presentation
+                .is_stealth();
+            let title = if stealth {
+                desktop::APP_TITLE.to_string()
+            } else {
+                quotes::summary(&rows, desktop::APP_TITLE)
+            };
             if title != previous_title {
                 if let Err(error) = desktop::update_summary(&app, &title) {
                     eprintln!("无法更新任务栏行情：{error}");
@@ -308,17 +360,19 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
                 break;
             };
             #[cfg(windows)]
-            taskbar_preview::update(&window, &rows);
+            taskbar_preview::update(&window, &rows, stealth);
             let minimized = window.is_minimized().unwrap_or(true);
-            if minimized && previous_minimized != Some(true) {
+            // 老板键隐藏等同「看不见的最小化」：停掉看板订阅并暂停报价下发。
+            let hidden = minimized || !window.is_visible().unwrap_or(false);
+            if hidden && previous_minimized != Some(true) {
                 app.state::<chart_stream::ChartStream>().stop();
             }
-            if previous_minimized != Some(minimized)
-                && window.emit("trend-minimized", minimized).is_ok()
+            if previous_minimized != Some(hidden)
+                && window.emit("trend-minimized", hidden).is_ok()
             {
-                previous_minimized = Some(minimized);
+                previous_minimized = Some(hidden);
             }
-            if !minimized && window.is_visible().unwrap_or(false) {
+            if !hidden {
                 if previous_visible_rows.as_ref() != Some(&rows)
                     && window.emit("quotes", &rows).is_ok()
                 {
@@ -348,7 +402,16 @@ fn main() {
             desktop::queue_activation(app, args);
             desktop::restore_window(app)
         }))
-        .plugin(tauri_plugin_updater::Builder::new().build());
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        boss_hotkey::toggle_window(app);
+                    }
+                })
+                .build(),
+        );
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_plugin_notification::init());
     builder
@@ -376,6 +439,9 @@ fn main() {
             desktop::queue_activation(app.handle(), std::env::args());
             widget_window::setup(app)?;
             desktop::setup_tray(app)?;
+            if let Err(error) = boss_hotkey::install(app.handle()) {
+                eprintln!("无法注册老板键：{error}");
+            }
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(windows)]
                 if let Err(error) = taskbar_preview::install(&window) {
@@ -434,7 +500,10 @@ fn main() {
             widget_window::set_display_prefs,
             widget_window::set_panel,
             widget_window::set_quote_preset,
-            widget_window::control_window
+            widget_window::fit_presentation,
+            widget_window::control_window,
+            set_presentation,
+            set_boss_hotkey
         ])
         .run(tauri::generate_context!())
         .expect("无法启动桌面应用");
