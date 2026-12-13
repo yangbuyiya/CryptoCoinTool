@@ -119,6 +119,35 @@ pub enum Delivery {
     Failed,
 }
 
+/// 行情主面板的展示模式：默认（现有看板）、低调、隐身条、痕迹。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Presentation {
+    #[default]
+    Default,
+    Subtle,
+    Strip,
+    Trace,
+}
+
+impl Presentation {
+    /// 隐身条与痕迹属于「隐身」模式：不发系统通知、任务栏中性化。
+    pub fn is_stealth(self) -> bool {
+        matches!(self, Self::Strip | Self::Trace)
+    }
+
+    /// 非默认模式的基准尺寸（宽、高），用于启动首帧与内容申报到达之前。
+    pub fn baseline_size(self) -> Option<(u32, u32)> {
+        match self {
+            Self::Default => None,
+            Self::Subtle => Some((164, 63)),
+            // 隐身条与痕迹按三个币种的并排内容估算，申报尺寸会立刻接管。
+            Self::Strip => Some((170, 18)),
+            Self::Trace => Some((154, 13)),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WindowSettings {
@@ -128,6 +157,8 @@ pub struct WindowSettings {
     pub opacity: u8,
     pub global_opacity: bool,
     pub free_resize: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_hotkey: Option<String>,
 }
 
 impl Default for WindowSettings {
@@ -139,6 +170,7 @@ impl Default for WindowSettings {
             opacity: 100,
             global_opacity: false,
             free_resize: true,
+            boss_hotkey: None,
         }
     }
 }
@@ -175,11 +207,15 @@ impl Default for ChartLayers {
 #[serde(default, rename_all = "camelCase")]
 pub struct DisplayPrefs {
     pub show_change: bool,
+    pub presentation: Presentation,
 }
 
 impl Default for DisplayPrefs {
     fn default() -> Self {
-        Self { show_change: true }
+        Self {
+            show_change: true,
+            presentation: Presentation::Default,
+        }
     }
 }
 
@@ -334,6 +370,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn pair(base: &str) -> Pair {
         Pair {
@@ -410,6 +447,59 @@ mod tests {
         fs::write(&file, "{invalid").unwrap();
         assert!(Store::open(file.clone()).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), "{invalid");
+    }
+
+    #[test]
+    fn presentation_defaults_to_default_mode() {
+        assert_eq!(Presentation::default(), Presentation::Default);
+        assert_eq!(DisplayPrefs::default().presentation, Presentation::Default);
+        assert!(!Presentation::Default.is_stealth());
+        assert!(!Presentation::Subtle.is_stealth());
+        assert!(Presentation::Strip.is_stealth());
+        assert!(Presentation::Trace.is_stealth());
+        assert_eq!(Presentation::Default.baseline_size(), None);
+        assert_eq!(Presentation::Subtle.baseline_size(), Some((164, 63)));
+        assert_eq!(Presentation::Strip.baseline_size(), Some((170, 18)));
+        assert_eq!(Presentation::Trace.baseline_size(), Some((154, 13)));
+    }
+
+    #[test]
+    fn v3_config_without_presentation_field_keeps_default_mode() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("settings.json");
+        let btc = json!({"exchange":"binance","symbol":"BTCUSDT","base":"BTC","quote":"USDT"});
+        // v3 旧配置：display 里没有 presentation 字段
+        fs::write(
+            &file,
+            serde_json::to_vec(&json!({
+                "version":3,"watchlist":[btc],"rules":[],"history":[],
+                "nextRuleId":1,
+                "window":{"position":[120,80],"size":[312,180],"opacity":88,
+                    "globalOpacity":false,"freeResize":true},
+                "display":{"showChange":true}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let config = Store::open(file.clone()).unwrap().config().clone();
+        assert_eq!(config.display.presentation, Presentation::Default);
+        assert!(config.display.show_change);
+        assert_eq!(config.window.boss_hotkey, None);
+        // 编辑一次后落盘并重开，字段保留
+        let mut store = Store::open(file).unwrap();
+        store
+            .edit(|c| {
+                c.display.presentation = Presentation::Strip;
+                c.window.boss_hotkey = Some("Ctrl+Alt+KeyG".into());
+                Ok(())
+            })
+            .unwrap();
+        let reopened = Store::open(folder.path().join("settings.json")).unwrap();
+        assert_eq!(reopened.config().display.presentation, Presentation::Strip);
+        assert_eq!(
+            reopened.config().window.boss_hotkey.as_deref(),
+            Some("Ctrl+Alt+KeyG")
+        );
     }
 }
 

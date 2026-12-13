@@ -21,6 +21,8 @@ const REST: &str = "https://data-api.binance.vision/api/v3";
 const STREAM: &str = "wss://data-stream.binance.vision/stream?streams=";
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(5);
 pub const MAX_QUOTE_AGE_MS: u64 = 60_000;
+/// 非默认展示模式的走势线缓存上限：每个币保留最近 48 个价格点。
+pub const SPARK_POINTS: usize = 48;
 #[cfg(debug_assertions)]
 const HOUR_MS: u64 = 3_600_000;
 #[cfg(debug_assertions)]
@@ -122,6 +124,7 @@ pub struct Market {
     subscriptions: watch::Sender<Subscription>,
     connection: Mutex<Connection>,
     quotes: Mutex<HashMap<String, Quote>>,
+    sparks: Mutex<HashMap<String, Vec<f64>>>,
     demo: bool,
     #[cfg(debug_assertions)]
     trend_outage: AtomicBool,
@@ -142,6 +145,7 @@ impl Market {
             subscriptions: watch::Sender::new(Subscription::default()),
             connection: Mutex::new(Connection::Connecting),
             quotes: Mutex::new(HashMap::new()),
+            sparks: Mutex::new(HashMap::new()),
             demo,
             #[cfg(debug_assertions)]
             trend_outage: AtomicBool::new(false),
@@ -289,11 +293,13 @@ impl Market {
         let mut symbols: Vec<_> = pairs.iter().map(|pair| pair.symbol.clone()).collect();
         symbols.sort_unstable();
         let mut quotes = self.quotes.lock().unwrap();
+        let mut sparks = self.sparks.lock().unwrap();
         self.subscriptions.send_if_modified(|current| {
             if current.symbols == symbols {
                 return false;
             }
             quotes.retain(|symbol, _| symbols.binary_search(symbol).is_ok());
+            sparks.retain(|symbol, _| symbols.binary_search(symbol).is_ok());
             current.revision += 1;
             current.symbols = symbols;
             true
@@ -316,6 +322,28 @@ impl Market {
 
     pub fn quote(&self, symbol: &str) -> Option<Quote> {
         self.quotes.lock().unwrap().get(symbol).cloned()
+    }
+
+    /// 非默认展示模式的走势线数据：该币最近最多 48 个价格点。
+    pub fn spark(&self, symbol: &str) -> Option<Vec<f64>> {
+        self.sparks.lock().unwrap().get(symbol).cloned()
+    }
+
+    /// 为走势线缓存追加一个价格点，超过上限时丢弃最旧的。
+    fn record_spark(&self, symbol: &str, price: Decimal) {
+        let Ok(value) = price.normalize().to_string().parse::<f64>() else {
+            return;
+        };
+        if !value.is_finite() || value <= 0.0 {
+            return;
+        }
+        let mut sparks = self.sparks.lock().unwrap();
+        let series = sparks.entry(symbol.to_string()).or_default();
+        if series.len() >= SPARK_POINTS {
+            let overflow = series.len() + 1 - SPARK_POINTS;
+            series.drain(..overflow);
+        }
+        series.push(value);
     }
 
     pub fn demo_update(
@@ -351,6 +379,8 @@ impl Market {
             time_ms,
         };
         let previous = quotes.insert(symbol.into(), quote.clone());
+        drop(quotes);
+        self.record_spark(symbol, price);
         *self.connection.lock().unwrap() = if stale {
             Connection::Offline
         } else {
@@ -375,7 +405,9 @@ impl Market {
         {
             return None;
         }
-        let previous = quotes.insert(quote.symbol.clone(), quote);
+        let previous = quotes.insert(quote.symbol.clone(), quote.clone());
+        drop(quotes);
+        self.record_spark(&quote.symbol, quote.price);
         Some(previous.is_some_and(|old| !old.fresh_at(now)))
     }
 
@@ -707,6 +739,48 @@ mod tests {
         assert_eq!(backoff(0).as_secs(), 2);
         assert_eq!(backoff(2).as_secs(), 8);
         assert_eq!(backoff(u32::MAX).as_secs(), 30);
+    }
+
+    #[test]
+    fn spark_cache_keeps_only_the_most_recent_points() {
+        let market = Market::new(true).unwrap();
+        market.set_pairs(&crate::watchlist::demo_catalog()[..1]);
+        let now = now_ms();
+        for value in 1..=50_u32 {
+            market
+                .accept(
+                    1,
+                    Quote {
+                        symbol: "BTCUSDT".into(),
+                        price: Decimal::new(i64::from(value), 0),
+                        change: None,
+                        time_ms: now - 1000 + u64::from(value),
+                    },
+                )
+                .unwrap();
+        }
+        let spark = market.spark("BTCUSDT").expect("已订阅的币应有缓存");
+        assert_eq!(spark.len(), SPARK_POINTS);
+        assert_eq!(spark.first(), Some(&3.0));
+        assert_eq!(spark.last(), Some(&50.0));
+        // 未订阅的币没有缓存；移出订阅后缓存一并清空。
+        assert!(market.spark("ETHUSDT").is_none());
+        market.set_pairs(&[]);
+        assert!(market.spark("BTCUSDT").is_none());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn demo_updates_feed_the_spark_cache() {
+        let market = Market::new(true).unwrap();
+        market.set_pairs(&crate::watchlist::demo_catalog()[..1]);
+        market
+            .demo_update("BTCUSDT", Decimal::new(120, 0), None, false)
+            .unwrap();
+        market
+            .demo_update("BTCUSDT", Decimal::new(121, 0), None, false)
+            .unwrap();
+        assert_eq!(market.spark("BTCUSDT").as_deref(), Some(&[120.0, 121.0][..]));
     }
 
     #[tokio::test]

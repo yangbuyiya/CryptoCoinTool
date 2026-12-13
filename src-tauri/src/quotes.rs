@@ -6,7 +6,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use std::collections::HashMap;
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
     pub symbol: String,
@@ -17,6 +17,9 @@ pub struct Row {
     pub stale: bool,
     pub time_ms: Option<u64>,
     pub connection: Connection,
+    /// 走势线缓存（最近 48 个价格点），仅在非默认展示模式下填充。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spark: Option<Vec<f64>>,
 }
 
 pub fn rows(
@@ -39,6 +42,7 @@ pub fn rows(
                 stale: quote.is_some_and(|q| !q.fresh_at(now)),
                 time_ms: quote.map(|q| q.time_ms),
                 connection,
+                spark: None,
             }
         })
         .collect()
