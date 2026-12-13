@@ -34,8 +34,13 @@
     opacity.value = settings.opacity;
     globalOpacity.checked = settings.globalOpacity;
     freeResize.checked = settings.freeResize;
-    freeResize.disabled = false;
+    freeResize.disabled = stealthMode();
     applyOpacity();
+  }
+
+  // 非默认展示模式下窗口尺寸由内容申报，禁用自由缩放与预设尺寸控件。
+  function stealthMode() {
+    return Boolean(displayCommitted) && displayCommitted.presentation !== 'default';
   }
 
   function save() {
@@ -64,10 +69,15 @@
     displayCommitted = prefs;
     showChange.checked = prefs.showChange;
     document.body.dataset.showChange = String(prefs.showChange);
+    freeResize.disabled = stealthMode();
+    for (const button of settingsDialog.querySelectorAll('[data-width]')) button.disabled = stealthMode();
   }
 
   function saveDisplay() {
-    const requested = { showChange: showChange.checked };
+    const requested = {
+      showChange: showChange.checked,
+      presentation: document.documentElement.dataset.presentation ?? 'default',
+    };
     pending = pending.then(async () => {
       try {
         renderDisplay(await invoke('set_display_prefs', { prefs: requested }));
@@ -146,11 +156,71 @@
   });
   freeResize.addEventListener('change', save);
   showChange.addEventListener('change', saveDisplay);
+
+  // —— 老板键录制（显示页）——
+  const bossButton = document.querySelector('#boss-hotkey');
+  let bossSaved = '';
+  let recording = false;
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  function formatHotkey(shortcut) {
+    const map = {
+      CmdOrCtrl: isMac ? '⌘' : 'Ctrl', Cmd: isMac ? '⌘' : 'Win', Command: isMac ? '⌘' : 'Win',
+      Super: isMac ? '⌘' : 'Win', Meta: isMac ? '⌘' : 'Win', Control: 'Ctrl', Ctrl: 'Ctrl',
+      Alt: isMac ? '⌥' : 'Alt', Option: isMac ? '⌥' : 'Alt', Shift: isMac ? '⇧' : 'Shift',
+    };
+    return shortcut.split('+')
+      .map(part => map[part.trim()] ?? part.trim().replace(/^(Key|Digit)/, ''))
+      .join(isMac ? '' : '+');
+  }
+  function paintHotkey(value) { bossButton.textContent = formatHotkey(value); }
+  function stopRecording(restore = bossSaved) {
+    recording = false;
+    bossButton.removeAttribute('aria-pressed');
+    paintHotkey(restore);
+  }
+  async function submitHotkey(combo) {
+    stopRecording(combo);
+    try {
+      await invoke('set_boss_hotkey', { hotkey: combo });
+      bossSaved = combo;
+      paintHotkey(combo);
+      error.textContent = '';
+    } catch (failure) {
+      stopRecording();
+      error.textContent = String(failure);
+    }
+  }
+  bossButton.addEventListener('click', () => {
+    if (recording) { stopRecording(); return; }
+    recording = true;
+    bossButton.setAttribute('aria-pressed', 'true');
+    bossButton.textContent = '按下组合…';
+    bossButton.focus();
+  });
+  document.addEventListener('keydown', event => {
+    if (!recording) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') { stopRecording(); return; }
+    const mods = [];
+    if (event.metaKey) mods.push('Cmd');
+    if (event.ctrlKey) mods.push('Ctrl');
+    if (event.altKey) mods.push('Alt');
+    if (event.shiftKey) mods.push('Shift');
+    // 只按了修饰键或修饰键不足两个时保持录制态，等完整组合。
+    if (mods.length < 2 || /^(Control|Alt|Meta|Shift)(Left|Right)$/.test(event.code)) return;
+    submitHotkey([...mods, event.code].join('+'));
+  }, true);
   document.querySelector('#minimize-window').addEventListener('click', () => control('minimize'));
   document.querySelector('#exit-window').addEventListener('click', () => control('exit'));
   invoke('window_settings').then((settings) => {
     committed = settings;
     render(settings);
+    paintHotkey(settings.bossHotkey ?? 'CmdOrCtrl+Alt+KeyH');
+    bossSaved = settings.bossHotkey ?? 'CmdOrCtrl+Alt+KeyH';
   }).catch((failure) => { error.textContent = String(failure); });
   invoke('display_prefs').then(renderDisplay).catch((failure) => { error.textContent = String(failure); });
+  window.__TAURI__.event.listen('presentation-changed', ({ payload }) => {
+    if (displayCommitted) renderDisplay({ ...displayCommitted, presentation: payload });
+  });
 })();

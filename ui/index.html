@@ -1,16 +1,18 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-presentation="default">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>刻度 TICK</title>
   <script src="theme.js"></script>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="presentation/presentation.css">
   <script src="views.js" defer></script>
   <script src="watchlist.js" defer></script>
   <script src="alerts.js" defer></script>
   <script src="window.js" defer></script>
   <script src="updates.js" defer></script>
+  <script type="module" src="presentation/index.mjs"></script>
 </head>
 <body>
   <main>
@@ -96,6 +98,16 @@
       <section class="settings-view" data-view="display" aria-label="显示" hidden>
         <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>显示</strong></header>
         <label class="pref-line"><span>24h 涨跌幅<small>自选列表的币安 24 小时口径涨跌</small></span><input id="show-change" type="checkbox" role="switch"></label>
+        <div class="pref-line presentation-line"><span>展示模式<small>更隐蔽的看盘形态</small></span>
+          <span class="segments presentation-modes" role="group" aria-label="展示模式">
+            <button type="button" data-presentation="default" aria-pressed="true">默认</button>
+            <button type="button" data-presentation="subtle">低调</button>
+            <button type="button" data-presentation="strip">隐身条</button>
+            <button type="button" data-presentation="trace">痕迹</button>
+          </span>
+        </div>
+        <label class="pref-line"><span>老板键<small>一键隐藏 / 恢复小窗</small></span><button id="boss-hotkey" type="button" class="hotkey-button">…</button></label>
+        <p class="prefs-note">低调/隐身条/痕迹下不发送系统通知，任务栏不显示行情。悬停收起态可展开完整卡片。</p>
       </section>
       <section class="settings-view" data-view="updates" aria-label="版本更新" hidden>
         <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>版本更新</strong><small id="update-current"></small></header>

@@ -1,0 +1,242 @@
+/* 展示模式：三种隐蔽形态与悬停卡片。默认模式不使用本文件的任何规则。 */
+
+/* —— 非默认模式：隐藏默认面板子元素，去掉面板外观 —— */
+:root[data-presentation]:not([data-presentation="default"]) .titlebar,
+:root[data-presentation]:not([data-presentation="default"]) #update-banner,
+:root[data-presentation]:not([data-presentation="default"]) #stale-banner,
+:root[data-presentation]:not([data-presentation="default"]) #quote-head,
+:root[data-presentation]:not([data-presentation="default"]) #quote-scroll,
+:root[data-presentation]:not([data-presentation="default"]) #quote-footer,
+:root[data-presentation]:not([data-presentation="default"]) #watchlist-empty,
+:root[data-presentation]:not([data-presentation="default"]) #watchlist-error {
+  display: none !important;
+}
+:root[data-presentation]:not([data-presentation="default"]) main {
+  align-items: flex-end;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  opacity: 1;
+}
+:root[data-presentation]:not([data-presentation="default"]) main::before {
+  content: none;
+}
+/* 对话框打开时保持现有的隐藏主面板行为（body:has(dialog[open]) main 规则仍生效）。 */
+
+#presentation {
+  display: flex;
+  flex-direction: column;
+  width: fit-content;
+  align-self: flex-end;
+}
+#presentation[hidden] {
+  display: none !important;
+}
+.pres-collapsed {
+  padding-block: 6px; /* 上下各 6px 的悬停命中区，与窗口边缘的透明区域一致 */
+  background: rgb(0 0 0 / .01); /* 极微不透明度，避免透明窗口命中测试穿透 */
+  user-select: none;
+  cursor: default;
+}
+
+/* —— 收起态共同外观：等宽数字、随主题字色 —— */
+.pres {
+  display: flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text);
+}
+.pres .up { color: var(--up); }
+.pres .down { color: var(--down); }
+.pres .stale,
+.pres .stale.up,
+.pres .stale.down { color: var(--amber) !important; }
+.pres .pres-unread {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--link);
+}
+.pres .pres-unread[hidden] { display: none !important; }
+.pres .pres-add {
+  min-height: 0;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: inherit;
+  line-height: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+.pres .pres-add:hover { color: var(--hover-text); background: none; }
+
+/* —— 低调：单行紧凑看板，最多 3 行 —— */
+.pres.subtle {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  padding: 3px 8px 4px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.pres.subtle .pres-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 17px;
+}
+.pres.subtle .pres-base { flex: none; color: var(--muted); font-weight: 600; }
+.pres.subtle .pres-price { flex: 1; text-align: right; }
+.pres.subtle .pres-change { flex: none; min-width: 48px; text-align: right; }
+.pres.subtle .pres-more {
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 13px;
+  text-align: right;
+}
+
+/* —— 隐身条：18px 透明细条，全部自选并排 —— */
+.pres.strip {
+  gap: 10px;
+  height: 18px;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 18px;
+}
+.pres.strip .pres-cell {
+  position: relative;
+  font-weight: 500;
+}
+/* 数字下方的涨跌短线：颜色区分方向，scaleX 长度表示幅度。 */
+.pres.strip .pres-cell::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--up);
+  opacity: .7;
+  transform: scaleX(var(--amp, .4));
+  transform-origin: right;
+}
+.pres.strip .pres-cell.dn::after { background: var(--down); }
+.pres.strip .pres-cell.unread::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: -3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--up);
+}
+.pres.strip .pres-frac { font-style: normal; opacity: .5; }
+
+/* —— 痕迹：13px 单色微缩走势线，只有方向没有数字 —— */
+.pres.trace {
+  gap: 11px;
+  height: 13px;
+  padding: 0 6px;
+  font-size: 9px;
+  color: var(--muted);
+}
+.pres.trace .pres-spark {
+  width: 40px;
+  height: 13px;
+  overflow: visible;
+}
+.pres.trace polyline,
+.pres.trace circle {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.pres.trace circle { fill: var(--muted); stroke: none; }
+.pres.trace .pres-spark.unread circle { fill: var(--up); }
+.pres.trace .pres-spark.stale polyline { stroke: var(--amber); }
+.pres.trace .pres-spark.stale circle { fill: var(--amber); }
+
+/* —— 静默提醒：收起态微闪两次 —— */
+@keyframes pres-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .25; }
+}
+.pres.pres-alerting { animation: pres-blink .9s ease-in-out 2; }
+
+/* —— 悬停卡片 —— */
+.pres-card {
+  width: max-content;
+  padding: 6px 10px 8px;
+  min-width: 280px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / .28);
+}
+.pres-card[hidden] { display: none !important; }
+.pres-card .card-head {
+  padding: 2px 2px 5px;
+  color: var(--dim);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  user-select: none;
+}
+.pres-card .card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  line-height: 17px;
+  cursor: pointer;
+}
+.pres-card .card-row:hover { background: var(--row-hover); }
+.pres-card .pres-base { flex: none; min-width: 34px; color: var(--muted); font-weight: 600; }
+.pres-card .spark { flex: none; width: 64px; height: 16px; }
+.pres-card .spark path { fill: none; stroke-width: 1.4; }
+.pres-card .spark.up path { stroke: var(--up); }
+.pres-card .spark.down path { stroke: var(--down); }
+.pres-card .spark.flat path { stroke: var(--dim); }
+.pres-card .pres-price { flex: 1; text-align: right; }
+.pres-card .pres-change { flex: none; min-width: 48px; text-align: right; }
+.pres-card .card-foot {
+  display: flex;
+  gap: 6px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+.pres-card .card-foot button {
+  flex: 1;
+  min-height: 22px;
+  padding-block: 2px;
+  font-size: 10px;
+}
+
+/* —— 设置页：展示模式分段与老板键 —— */
+/* 设置面板只有 320 宽，展示模式行竖排：标签在上、分段按钮在下。 */
+.pref-line.presentation-line { display: block; }
+.presentation-modes { display: inline-flex; margin-top: 5px; }
+.presentation-modes button { padding-inline: 9px; min-height: 22px; }
+.hotkey-button {
+  min-width: 112px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.hotkey-button[aria-pressed="true"] { color: var(--link); border-color: var(--link); }
