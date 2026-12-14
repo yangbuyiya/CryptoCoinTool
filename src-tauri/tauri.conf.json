@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/schema.json",
   "productName": "Crypto Coin Tool",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.cryptocointool.desktop",
   "build": {
     "beforeDevCommand": "npm run build:trend",
