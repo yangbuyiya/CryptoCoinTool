@@ -234,13 +234,111 @@
   });
   document.addEventListener('pointercancel', endDrag);
   window.addEventListener('blur', endDrag);
-  async function reorder(symbol, index) {
+  async function submitReorder(symbol, index, hooks = {}) {
     const symbols = watchlist.map(pair => pair.symbol);
     symbols.splice(symbols.indexOf(symbol), 1); symbols.splice(index, 0, symbol);
-    if (await edit({ type: 'reorder', symbols }, searchError)) {
-      managed.children[index]?.querySelector('.sort-handle').focus();
+    const saved = await edit({ type: 'reorder', symbols }, hooks.errorOutput ?? searchError);
+    if (saved) hooks.onCommitted?.(index);
+    else hooks.onFailed?.();
+    return saved;
+  }
+  function reorder(symbol, index) {
+    return submitReorder(symbol, index, { onCommitted: (at) => managed.children[at]?.querySelector('.sort-handle').focus() });
+  }
+
+  // —— 首页长按拖动排序 ——
+  const LONG_PRESS_MS = 400;
+  const DRAG_THRESHOLD_PX = 6;
+  const EDGE_SCROLL_PX = 24;
+  let homeDrag;
+  let edgeFrame = 0;
+
+  function cancelHomePress() {
+    clearTimeout(homeDrag?.timer);
+    homeDrag = undefined;
+  }
+  function stopHomeEdgeScroll() {
+    cancelAnimationFrame(edgeFrame);
+    edgeFrame = 0;
+  }
+  function beginHomeDrag() {
+    const row = homeDrag?.row;
+    if (!row || !row.isConnected) { cancelHomePress(); return; }
+    homeDrag.active = true;
+    row.classList.add('dragging');
+    row.setPointerCapture(homeDrag.pointer);
+    // 吞掉拖动结束后浏览器补发的 click，避免误开到价提醒
+    row.addEventListener('click', (event) => { event.stopPropagation(); event.preventDefault(); }, { capture: true, once: true });
+    edgeFrame = requestAnimationFrame(scrollHomeEdge);
+  }
+  function finishHomeDrag() {
+    stopHomeEdgeScroll();
+    const { row, symbol } = homeDrag;
+    const index = [...list.children].indexOf(row);
+    const moved = index !== watchlist.findIndex((pair) => pair.symbol === symbol);
+    homeDrag = undefined;
+    row.classList.remove('dragging');
+    if (moved) submitReorder(symbol, index, { errorOutput: error, onFailed: () => render(watchlist) });
+  }
+  function abortHomeDrag() {
+    if (!homeDrag) return;
+    stopHomeEdgeScroll();
+    if (homeDrag.active) {
+      homeDrag.row.classList.remove('dragging');
+      render(watchlist);
+    }
+    cancelHomePress();
+  }
+  function scrollHomeEdge() {
+    if (!homeDrag?.active) { edgeFrame = 0; return; }
+    const rect = scroll.getBoundingClientRect();
+    const y = homeDrag.lastY;
+    let delta = 0;
+    if (y < rect.top + EDGE_SCROLL_PX) delta = -Math.ceil((rect.top + EDGE_SCROLL_PX - y) / 3);
+    else if (y > rect.bottom - EDGE_SCROLL_PX) delta = Math.ceil((y - (rect.bottom - EDGE_SCROLL_PX)) / 3);
+    if (delta) {
+      scroll.scrollTop += delta;
+      previewHomeReorder();
+    }
+    edgeFrame = requestAnimationFrame(scrollHomeEdge);
+  }
+  function previewHomeReorder() {
+    const row = homeDrag.row;
+    const target = [...list.children].find((sibling) => sibling !== row &&
+      homeDrag.lastY < sibling.getBoundingClientRect().top + sibling.getBoundingClientRect().height / 2);
+    if (target) {
+      if (target.previousElementSibling !== row) list.insertBefore(row, target);
+    } else if (list.lastElementChild !== row) {
+      list.append(row);
     }
   }
+  list.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || saving || drag || homeDrag) return;
+    const li = event.target.closest('#watchlist li');
+    if (!li) return;
+    homeDrag = {
+      symbol: li.dataset.symbol, row: li, pointer: event.pointerId,
+      startX: event.clientX, startY: event.clientY, lastY: event.clientY, timer: 0,
+    };
+    homeDrag.timer = setTimeout(beginHomeDrag, LONG_PRESS_MS);
+  });
+  document.addEventListener('pointermove', (event) => {
+    if (!homeDrag || homeDrag.pointer !== event.pointerId) return;
+    if (!homeDrag.row.isConnected) { abortHomeDrag(); return; }
+    homeDrag.lastY = event.clientY;
+    if (!homeDrag.active) {
+      if (Math.hypot(event.clientX - homeDrag.startX, event.clientY - homeDrag.startY) > DRAG_THRESHOLD_PX) cancelHomePress();
+      return;
+    }
+    previewHomeReorder();
+  });
+  document.addEventListener('pointerup', (event) => {
+    if (!homeDrag || homeDrag.pointer !== event.pointerId) return;
+    if (!homeDrag.active) { cancelHomePress(); return; }
+    finishHomeDrag();
+  });
+  document.addEventListener('pointercancel', () => { if (homeDrag) abortHomeDrag(); });
+  window.addEventListener('blur', () => { if (homeDrag) abortHomeDrag(); });
 
   function resetSearch() {
     clearTimeout(searchTimer);
