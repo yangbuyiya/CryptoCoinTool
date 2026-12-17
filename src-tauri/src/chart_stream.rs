@@ -1,6 +1,11 @@
 //! The chart has a single cancellable stream. It never publishes a Quote.
-use crypto_coin_tool::interval::Interval;
-use crypto_coin_tool::market::{now_ms, Market};
+use crypto_coin_tool::{
+    candles::decode_okx_candle,
+    interval::Interval,
+    market::{now_ms, Market},
+    okx,
+    store::Exchange,
+};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::Value;
@@ -74,6 +79,54 @@ fn decode_interval(frame: &str, symbol: &str, now: u64, interval: Interval) -> O
         && bar.high >= bar.open.max(bar.close)
         && bar.volume >= 0.)
         .then_some(bar)
+}
+
+fn okx_subscription(symbol: &str, interval: Interval) -> Message {
+    Message::text(
+        serde_json::json!({
+            "op": "subscribe",
+            "args": [{"channel": format!("candle{}", interval.okx_bar()), "instId": symbol}]
+        })
+        .to_string(),
+    )
+}
+
+fn decode_okx(frame: &str, symbol: &str, now: u64, interval: Interval) -> Option<Update> {
+    let frame: Value = serde_json::from_str(frame).ok()?;
+    let arg = frame.get("arg")?;
+    if arg.get("instId")? != symbol
+        || arg.get("channel")?.as_str()? != format!("candle{}", interval.okx_bar())
+    {
+        return None;
+    }
+    // OKX supplies the opening time only. Use receipt time for freshness, and
+    // let the confirmed REST history own the transition into a closed bar.
+    frame
+        .get("data")?
+        .as_array()?
+        .iter()
+        .filter_map(|row| {
+            let (bar, closed) = decode_okx_candle(row.as_array()?, interval).ok()?;
+            let start = bar.time * 1000;
+            let end = interval.shift(start, 1)?;
+            if now < start
+                || (closed && (now < end - 1 || now > end + 60_000))
+                || (!closed && now >= end)
+            {
+                return None;
+            }
+            Some(Update {
+                time: bar.time,
+                event_ms: now,
+                open: bar.open,
+                high: bar.high,
+                low: bar.low,
+                close: bar.close,
+                volume: bar.volume,
+                closed,
+            })
+        })
+        .max_by_key(|bar| (bar.time, bar.closed))
 }
 
 fn newer(old: Option<&Update>, next: &Update) -> bool {
@@ -162,7 +215,11 @@ pub fn chart_subscription(
 async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool, interval: Interval) {
     let stream = window.state::<ChartStream>();
     if demo {
-        let scale = if symbol == "SHIBUSDT" { 1e-7 } else { 1. };
+        let scale = if matches!(symbol.as_str(), "SHIBUSDT" | "SHIB-USDT") {
+            1e-7
+        } else {
+            1.
+        };
         loop {
             #[cfg(debug_assertions)]
             let now = window.state::<Arc<Market>>().demo_clock();
@@ -187,45 +244,68 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool, in
             sleep(Duration::from_secs(2)).await;
         }
     }
+    let exchange = Exchange::for_symbol(&symbol);
+    let mut previous = None;
+    let mut backoff = 1;
+    loop {
+        let publish = |update: Option<Update>| {
+            if let Some(bar) = update.filter(|b| newer(previous.as_ref(), b)) {
+                stream.publish(&window, session, Some(&bar));
+                previous = Some(bar);
+                backoff = 1;
+            }
+        };
+        match exchange {
+            Exchange::Okx => stream_okx(&symbol, interval, publish).await,
+            Exchange::Binance => stream_binance(&symbol, interval, publish).await,
+        }
+        stream.publish(&window, session, None);
+        sleep(Duration::from_secs(backoff)).await;
+        backoff = (2 * backoff).min(30);
+    }
+}
+
+async fn stream_okx(symbol: &str, interval: Interval, mut publish: impl FnMut(Option<Update>)) {
+    let Ok(mut socket) = okx::connect(okx::BUSINESS_WS).await else {
+        return;
+    };
+    if socket
+        .send(okx_subscription(symbol, interval))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    while let Ok(Some(text)) = timeout(Duration::from_secs(45), okx::next_text(&mut socket)).await {
+        publish(decode_okx(&text, symbol, now_ms(), interval));
+    }
+}
+
+async fn stream_binance(symbol: &str, interval: Interval, mut publish: impl FnMut(Option<Update>)) {
     let url = format!(
         "wss://data-stream.binance.vision/ws/{}@kline_{}",
         symbol.to_ascii_lowercase(),
         interval.name()
     );
-    let mut previous = None;
-    let mut backoff = 1;
-    loop {
-        if let Ok(Ok((mut socket, _))) = timeout(
-            Duration::from_secs(10),
-            tokio_tungstenite::connect_async(&url),
-        )
-        .await
-        {
-            while let Ok(Some(Ok(message))) = timeout(Duration::from_secs(15), socket.next()).await
-            {
-                match message {
-                    Message::Text(text) => {
-                        if let Some(bar) = decode_interval(&text, &symbol, now_ms(), interval)
-                            .filter(|b| newer(previous.as_ref(), b))
-                        {
-                            stream.publish(&window, session, Some(&bar));
-                            previous = Some(bar);
-                            backoff = 1;
-                        }
-                    }
-                    Message::Ping(_) => {
-                        if socket.flush().await.is_err() {
-                            break;
-                        }
-                    }
-                    Message::Close(_) => break,
-                    _ => {}
+    let Ok(Ok((mut socket, _))) = timeout(
+        Duration::from_secs(10),
+        tokio_tungstenite::connect_async(&url),
+    )
+    .await
+    else {
+        return;
+    };
+    while let Ok(Some(Ok(message))) = timeout(Duration::from_secs(15), socket.next()).await {
+        match message {
+            Message::Text(text) => publish(decode_interval(&text, symbol, now_ms(), interval)),
+            Message::Ping(_) => {
+                if socket.flush().await.is_err() {
+                    break;
                 }
             }
+            Message::Close(_) => break,
+            _ => {}
         }
-        stream.publish(&window, session, None);
-        sleep(Duration::from_secs(backoff)).await;
-        backoff = (2 * backoff).min(30);
     }
 }
 
@@ -268,6 +348,57 @@ mod tests {
         .await
         .unwrap();
     }
+
+    #[tokio::test]
+    #[ignore = "OKX business WebSocket"]
+    async fn live_okx_candle() {
+        timeout(Duration::from_secs(25), async {
+            let mut socket = okx::connect(okx::BUSINESS_WS).await.unwrap();
+            socket
+                .send(okx_subscription("BTC-USDT", Interval::Hour))
+                .await
+                .unwrap();
+            let frame = okx::next_text(&mut socket)
+                .await
+                .expect("OKX K 线流提前关闭");
+            let bar = decode_okx(&frame, "BTC-USDT", now_ms(), Interval::Hour)
+                .expect("有效 OKX 盘中蜡烛");
+            assert!(bar.close > 0.);
+        })
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn okx_stream_checks_channel_symbol_and_close_before_publishing() {
+        let request = okx_subscription("BTC-USDT", Interval::Week);
+        let subscription: Value = serde_json::from_str(request.to_text().unwrap()).unwrap();
+        assert_eq!(subscription["op"], "subscribe");
+        assert_eq!(subscription["args"][0]["channel"], "candle1Wutc");
+        assert_eq!(subscription["args"][0]["instId"], "BTC-USDT");
+
+        let mut frame = serde_json::json!({
+            "arg":{"instId":"BTC-USDT","channel":"candle1H"},
+            "data":[[HOUR.to_string(),"10","12","8","11","30","320","320","0"]]
+        });
+        let read =
+            |data: &Value, now| decode_okx(&data.to_string(), "BTC-USDT", now, Interval::Hour);
+        let forming = read(&frame, HOUR + 2000).unwrap();
+        assert!(!forming.closed);
+        assert_eq!(forming.volume, 30.);
+        assert_eq!(forming.time, 3600);
+        assert!(decode_okx(&frame.to_string(), "ETH-USDT", HOUR + 2000, Interval::Hour).is_none());
+        assert!(decode_okx(&frame.to_string(), "BTC-USDT", HOUR + 2000, Interval::Five).is_none());
+        assert!(read(&frame, HOUR - 1).is_none());
+        assert!(read(&frame, 2 * HOUR).is_none());
+        frame["data"][0][8] = Value::from("1");
+        assert!(read(&frame, HOUR + 2000).is_none());
+        assert!(read(&frame, 2 * HOUR + 60_001).is_none());
+        let closed = read(&frame, 2 * HOUR + 100).unwrap();
+        assert!(closed.closed && newer(Some(&forming), &closed));
+        assert!(!newer(Some(&closed), &forming));
+    }
+
     fn frame() -> Value {
         serde_json::json!({"e":"kline","s":"ETHUSDT","E":HOUR+2000,
         "k":{"s":"ETHUSDT","t":HOUR,"T":2*HOUR-1,"i":"1h","x":false,"o":"100","h":"110","l":"90","c":"101","v":"20"}})

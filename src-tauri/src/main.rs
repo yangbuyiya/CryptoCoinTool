@@ -4,7 +4,7 @@ use crypto_coin_tool::{
     alerts,
     market::{self, Market, Quote},
     quotes::{self, Row},
-    store::{Comparison, Origin, Pair, Presentation, Rule, RuleKind, Store, Trigger},
+    store::{Comparison, Exchange, Origin, Pair, Presentation, Rule, RuleKind, Store, Trigger},
     watchlist::{self, WatchlistEdit},
 };
 use rust_decimal::Decimal;
@@ -91,11 +91,30 @@ fn list_watchlist(store: tauri::State<'_, Mutex<Store>>) -> Vec<Pair> {
 }
 
 #[tauri::command]
+fn market_source(
+    store: tauri::State<'_, Mutex<Store>>,
+    exchange: Option<Exchange>,
+) -> Result<Exchange, String> {
+    let mut store = store.lock().unwrap();
+    if let Some(exchange) = exchange {
+        store.edit(|config| {
+            config.market_source = exchange;
+            Ok(())
+        })?;
+    }
+    Ok(store.config().market_source)
+}
+
+#[tauri::command]
 async fn search_pairs(
     market: tauri::State<'_, Arc<Market>>,
+    store: tauri::State<'_, Mutex<Store>>,
     query: String,
+    exchange: Option<Exchange>,
 ) -> Result<Vec<Pair>, String> {
-    Ok(watchlist::search(market.catalog().await?, &query))
+    let source = exchange.unwrap_or_else(|| store.lock().unwrap().config().market_source);
+    let catalog = market.catalog(source).await?;
+    Ok(watchlist::search(catalog, &query))
 }
 
 #[tauri::command]
@@ -106,7 +125,7 @@ async fn edit_watchlist(
     edit: WatchlistEdit,
 ) -> Result<Vec<Pair>, String> {
     let catalog = match &edit {
-        WatchlistEdit::Add { .. } => market.catalog().await?,
+        WatchlistEdit::Add { symbol } => market.catalog(Exchange::for_symbol(symbol)).await?,
         _ => &[],
     };
     let mut store = store.lock().unwrap();
@@ -317,7 +336,7 @@ fn read_rows(store: &Mutex<Store>, market: &Market) -> Vec<Row> {
         &store.config().watchlist,
         &market.quotes(),
         market::now_ms(),
-        market.connection(),
+        |exchange| market.connection(exchange),
     );
     // 走势线缓存只在非默认模式下随事件下发，默认模式事件内容保持不变。
     if presentation != Presentation::Default {
@@ -475,6 +494,7 @@ fn main() {
             hourly_history,
             chart_layers,
             chart_stream::chart_subscription,
+            market_source,
             search_pairs,
             edit_watchlist,
             quote_snapshot,

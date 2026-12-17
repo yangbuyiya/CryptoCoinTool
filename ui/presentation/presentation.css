@@ -49,6 +49,7 @@
   color: var(--text);
 }
 .pres .up { color: var(--up); }
+.pres-source { font: 9px system-ui, sans-serif; color: var(--muted); }
 .pres .down { color: var(--down); }
 .pres .stale,
 .pres .stale.up,

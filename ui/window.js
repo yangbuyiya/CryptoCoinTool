@@ -6,11 +6,30 @@
   const freeResize = document.querySelector('#free-resize');
   const opacityValue = document.querySelector('#opacity-value');
   const showChange = document.querySelector('#show-change');
+  const source = document.querySelector('#market-source');
   const settingsDialog = document.querySelector('#settings-dialog');
   const error = document.querySelector('#window-error');
   let committed;
   let pending = Promise.resolve();
   window.tickWindowSettingsSaved = () => pending;
+
+  let savedSource = source.value;
+  function marketSource(exchange) {
+    source.disabled = true;
+    pending = pending.then(async () => {
+      try {
+        savedSource = await invoke('market_source', { exchange });
+        error.textContent = '';
+      } catch (failure) {
+        error.textContent = String(failure);
+      } finally {
+        source.value = savedSource;
+        source.disabled = false;
+      }
+    });
+  }
+  marketSource();
+  source.addEventListener('change', () => marketSource(source.value));
 
   function applyOpacity() {
     const value = Number(opacity.value);

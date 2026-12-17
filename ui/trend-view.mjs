@@ -1,3 +1,5 @@
+import { spotSource } from './exchange.mjs';
+
 const direction = { long: '偏多', short: '偏空', neutral: '方向待明' };
 const relation = { aligned: '同向', countertrend: '反向', mixed: '方向未一致', unavailable: '依据不足' };
 const reasons = {
@@ -79,7 +81,7 @@ export function renderTrend(container, {result, state, message}, retry, askAlert
   const heading = element('div', null, 'trend-heading');
   const title = element('h3', '1 小时 · ' + (insufficient ? '数据不足' : direction[f.direction]));
   if (!insufficient) title.dataset.side = f.direction;
-  heading.append(title, element('small', 'Binance 现货 · USDT'));
+  heading.append(title, element('small', spotSource(result)));
   container.append(heading, element('time', '收盘 ' + utc(closedAtMs), 'trend-time'));
   const higher = f.timeframeAssessment;
   const background = higher?.higherDirection || result.higherDirection;

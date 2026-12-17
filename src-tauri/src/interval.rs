@@ -37,6 +37,18 @@ impl Interval {
             Self::Month => "1M",
         }
     }
+    /// OKX defaults to UTC+8 for daily and longer candles. Use the UTC series
+    /// for both REST and WebSocket so every series matches the chart boundaries.
+    pub fn okx_bar(self) -> &'static str {
+        match self {
+            Self::Minute | Self::Five | Self::Quarter | Self::Half => self.name(),
+            Self::Hour => "1H",
+            Self::Four => "4H",
+            Self::Day => "1Dutc",
+            Self::Week => "1Wutc",
+            Self::Month => "1Mutc",
+        }
+    }
     fn duration(self) -> u64 {
         (match self {
             Self::Minute => 1,
@@ -91,6 +103,22 @@ impl Interval {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn okx_bars_use_utc_for_calendar_intervals() {
+        for (interval, bar) in [
+            (Interval::Minute, "1m"),
+            (Interval::Five, "5m"),
+            (Interval::Quarter, "15m"),
+            (Interval::Half, "30m"),
+            (Interval::Hour, "1H"),
+            (Interval::Four, "4H"),
+            (Interval::Day, "1Dutc"),
+            (Interval::Week, "1Wutc"),
+            (Interval::Month, "1Mutc"),
+        ] {
+            assert_eq!(interval.okx_bar(), bar);
+        }
+    }
     #[test]
     fn same_utc_boundaries_as_webview() {
         let cases: Vec<(Interval, String, String, String)> =

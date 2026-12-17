@@ -8,10 +8,31 @@ use std::{
 
 const SCHEMA_VERSION: u32 = 3;
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Exchange {
+    #[default]
     Binance,
+    Okx,
+}
+
+impl Exchange {
+    // 自选、提醒和图表均以原生现货代码为键。币安 BTCUSDT 与 OKX BTC-USDT
+    // 可以共存；只有搜索时才忽略分隔符。
+    pub fn for_symbol(symbol: &str) -> Self {
+        if symbol.ends_with("-USDT") {
+            Self::Okx
+        } else {
+            Self::Binance
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Binance => "Binance",
+            Self::Okx => "OKX",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -223,6 +244,8 @@ impl Default for DisplayPrefs {
 #[serde(rename_all = "camelCase")]
 pub struct Config {
     pub version: u32,
+    #[serde(default)]
+    pub market_source: Exchange,
     pub watchlist: Vec<Pair>,
     pub rules: Vec<Rule>,
     pub history: Vec<Trigger>,
@@ -238,6 +261,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             version: SCHEMA_VERSION,
+            market_source: Exchange::default(),
             watchlist: Vec::new(),
             rules: Vec::new(),
             history: Vec::new(),
@@ -482,6 +506,7 @@ mod tests {
         )
         .unwrap();
         let config = Store::open(file.clone()).unwrap().config().clone();
+        assert_eq!(config.market_source, Exchange::Binance);
         assert_eq!(config.display.presentation, Presentation::Default);
         assert!(config.display.show_change);
         assert_eq!(config.window.boss_hotkey, None);

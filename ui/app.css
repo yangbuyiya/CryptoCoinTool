@@ -124,7 +124,7 @@ h2 { flex: 1; font-size: 13px; }
 #watchlist li + li .quote-row { border-top: 1px solid var(--line); }
 .quote-row { width: 100%; height: 40px; padding: 0; border: 0; border-radius: 0; background: transparent; text-align: left; }
 .quote-row:hover { background: var(--row-hover); }
-.symbol-cell { min-width: 0; display: grid; justify-items: start; }
+.symbol-cell { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
 .ticker, .quote-price, .quote-notice { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ticker { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
 .quote-price { text-align: right; font-size: 16px; line-height: 1.2; font-weight: 600; }
@@ -134,7 +134,8 @@ h2 { flex: 1; font-size: 13px; }
 body[data-show-change="false"] #watchlist .quote-notice { display: none; }
 body[data-show-change="false"] .column-head span:nth-child(3) { display: none; }
 body[data-show-change="false"] .quote-grid { grid-template-columns: minmax(0, 1fr) minmax(max-content, 1.3fr); }
-.quote-age { font-size: 9px; color: var(--amber); }
+.quote-age { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 9px; line-height: 12px; color: var(--muted); }
+.quote-row[data-stale="true"] .quote-age, .quote-row[data-offline="true"] .quote-age { color: var(--amber); }
 #quote-footer { flex: none; height: 15px; display: flex; justify-content: space-between; align-items: center; padding: 0 9px; background: var(--footer); color: var(--dim); font-size: 9px; white-space: nowrap; }
 #watchlist-empty { flex: 1; display: grid; place-items: center; }
 .empty-action { color: white; background: var(--blue); }
@@ -203,6 +204,9 @@ input::placeholder { color: var(--placeholder); }
 .close-view, .remove-item { font: 19px/1 "Segoe UI",sans-serif; }
 .panel-foot { flex: none; padding: 3px 11px 5px; }
 .manage-body { padding: 9px 11px; }
+.market-picker { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
+#market-exchange, #market-source { font-size: 11px; background: var(--raised); border: 1px solid var(--edge); padding: 0 5px; border-radius: 4px; height: 30px; }
+.market-source-line { gap: 10px; border-bottom: 1px solid var(--line); }
 .manage-body .search-field { margin: 0; height: 30px; border-radius: 4px; background: var(--recessed); }
 .manage-body .search-field:focus-within { border-color: var(--blue); }
 .manage-body .search-field input { font-size: 10px; }
@@ -216,8 +220,8 @@ input::placeholder { color: var(--placeholder); }
 #search-results li > span { min-width: 108px; }
 #search-results button, .first-tag { margin-left: auto; min-height: 20px; border: 0; padding: 2px 7px; border-radius: 4px; color: var(--link); background: var(--link-surface); font-size: 9px; }
 #managed-pairs li { gap: 7px; padding-inline: 4px 10px; }
-#managed-pairs strong { min-width: 98px; }
-#managed-pairs .first-tag { margin-left: 0; min-height: 0; }
+#managed-pairs strong { min-width: 0; overflow-wrap: anywhere; }
+#managed-pairs .first-tag { flex: none; margin-left: 0; min-height: 0; }
 .remove-item { margin-left: auto; }
 .sort-handle { cursor: grab; touch-action: none; font-size: 14px; }
 #managed-pairs .dragging { background: var(--dragging); }

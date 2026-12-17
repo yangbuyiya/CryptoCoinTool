@@ -1,3 +1,5 @@
+import { pairLabel, showSources } from './exchange.mjs';
+
 (() => {
   const { invoke } = window.__TAURI__.core;
   const $ = selector => document.querySelector(selector);
@@ -22,6 +24,7 @@
   }
   let pair, quote, editing, kind, confirmation, enabling, busy = false, revision = 0;
   let drafting;
+  let withSources = false;
 
   let tab = 'rules', trendPage, chartPage;
   const wantsChart = () => tab === 'chart' && dialog.open && dialog.hasAttribute('data-active');
@@ -50,7 +53,7 @@
       panel.dataset.symbol = pair.symbol;
       panel.textContent = '正在读取已收盘 K 线…';
     }
-    $('#rule-heading').textContent = pair.base + ' / ' + pair.quote;
+    $('#rule-heading').textContent = pairLabel(pair, withSources);
     for (const name of ['rules','trend','chart']) {
       $('#' + name + '-content').hidden = tab !== name;
       $('#' + name + '-tab').setAttribute('aria-pressed', String(tab === name));
@@ -135,7 +138,7 @@
     drafting = undefined;
     editing = rule; enabling = enable; confirmation = undefined; revision++;
     $('#editor-error').textContent = ''; warning.hidden = true;
-    $('#editor-pair').textContent = pair.base + ' / ' + pair.quote;
+    $('#editor-pair').textContent = pairLabel(pair, withSources);
     target.value = rule ? format(rule.target) : ''; target.readOnly = enable;
     selectKind(rule?.kind || 'buy'); updateActions();
     window.tickViews.open(editor);
@@ -146,7 +149,7 @@
     if (!pair || draft.symbol !== pair.symbol) return;
     drafting = draft; editing = undefined; enabling = false; confirmation = undefined; revision++;
     $('#editor-error').textContent = ''; warning.hidden = true;
-    $('#editor-pair').textContent = pair.base + ' / ' + pair.quote;
+    $('#editor-pair').textContent = pairLabel(pair, withSources);
     target.value = draft.target; target.readOnly = false;
     selectKind(draft.kind); updateActions();
     window.tickViews.open(editor);
@@ -201,14 +204,23 @@
     finally { busy = false; }
   }
   async function showPair(selected, next='rules') {
+    if (selected.symbol !== pair?.symbol) {
+      list.replaceChildren();
+      $('#rule-empty').hidden = true;
+      showQuote([]);
+    }
     pair = selected; error.textContent = '';
+    withSources = showSources([pair]);
     selectTab(next);
     if (next==='chart') syncChart();
     window.tickViews.open(dialog);
     const [pairs, rows] = await Promise.all([invoke('list_watchlist'),invoke('quote_snapshot')]);
     if (pair !== selected) return;
-    select.replaceChildren(...pairs.map(p => new Option(p.base + ' / ' + p.quote, p.symbol)));
-    $('#chart-pair').replaceChildren(...pairs.map(p => new Option(p.base + ' / ' + p.quote, p.symbol)));
+    withSources = showSources(pairs);
+    $('#rule-heading').textContent = pairLabel(pair, withSources);
+    for (const picker of [select, $('#chart-pair')]) {
+      picker.replaceChildren(...pairs.map(p => new Option(pairLabel(p, withSources), p.symbol)));
+    }
     $('#chart-pair').value = pair.symbol;
     select.value = pair.symbol; showQuote(rows); await refreshRules();
   }
@@ -245,7 +257,7 @@
       const row = document.createElement('li');
       row.dataset.record = record.ruleId + '-' + record.timeMs;
       const label = document.createElement('strong');
-      label.textContent = record.pair.base + ' / ' + record.pair.quote + ' · ' + ruleLabel(record) + ' ' + signOf[record.comparison] + ' ' + format(record.target);
+      label.textContent = pairLabel(record.pair) + ' · ' + ruleLabel(record) + ' ' + signOf[record.comparison] + ' ' + format(record.target);
       const time = document.createElement('time'); time.textContent = when(record.timeMs);
       time.dateTime = new Date(record.timeMs).toISOString();
       const detail = document.createElement('small');

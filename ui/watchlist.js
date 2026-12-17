@@ -1,3 +1,5 @@
+import { exchangeName, feedStatus, pairLabel, quoteNote, showSources } from './exchange.mjs';
+
 (() => {
   const { invoke } = window.__TAURI__.core;
   const list = document.querySelector('#watchlist');
@@ -5,6 +7,7 @@
   const error = document.querySelector('#watchlist-error');
   const searchDialog = document.querySelector('#search-dialog');
   const search = document.querySelector('#market-search');
+  const exchangePicker = document.querySelector('#market-exchange');
   const results = document.querySelector('#search-results');
   const searchStatus = document.querySelector('#search-status');
   const searchError = document.querySelector('#search-error');
@@ -18,6 +21,8 @@
   let saving = false;
   let pendingRemoval;
   let watchlist = [];
+  let withSources = false;
+  let sourceText = '';
   let quotes = new Map();
 
   const name = (pair) => `${pair.base}/${pair.quote}`;
@@ -25,10 +30,11 @@
   function quoteRow(pair) {
     const item = document.createElement('li');
     item.dataset.symbol = pair.symbol;
+    item.dataset.source = exchangeName(pair);
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'quote-grid quote-row';
-    row.title = `设置 ${name(pair)} 到价提醒`;
+    row.title = `设置 ${pairLabel(pair)} 到价提醒`;
     row.setAttribute('aria-haspopup', 'dialog');
     row.addEventListener('click', () => window.dispatchEvent(new CustomEvent('edit-alerts', { detail: pair })));
     const symbol = document.createElement('span');
@@ -63,21 +69,19 @@
     const visible = watchlist.map(pair => quotes.get(pair.symbol)).filter(Boolean);
     const stamps = visible.map(row => row.timeMs).filter(Number.isFinite);
     const latest = stamps.length ? timeFormat.format(Math.max(...stamps)) : '—';
-    const connection = visible[0]?.connection;
+    const { label, anyOffline, allOffline } = feedStatus(visible);
     const cached = visible.filter(row => row.price);
     const allStale = cached.length > 0 && cached.every(row => row.stale);
     const state = !watchlist.length ? 'empty' : allStale ? 'stale' : !stamps.length ? 'waiting' : 'live';
     document.querySelector('main').dataset.state = state;
-    const noConnection = connection === 'offline';
-    document.querySelector('#stale-banner').hidden = !allStale && !(noConnection && state === 'waiting');
+    document.querySelector('#stale-banner').hidden = !allStale && !(allOffline && state === 'waiting');
     document.querySelector('#stale-message').textContent = allStale ? `行情已过期 · 显示 ${latest} 的最后价格` : '连接中断 · 等待首次报价';
-    const label = { snapshot:'快照', connecting:'连接中', offline:'重连中', live:'实时' }[connection] || '连接中';
     const searchButton = document.querySelector('#open-search');
-    searchButton.dataset.state = state === 'live' && noConnection ? 'reconnecting' : state;
+    searchButton.dataset.state = state === 'live' && anyOffline ? 'reconnecting' : state;
     document.querySelector('#feed-status').textContent = state === 'empty' ? '未添加币种' : allStale ? '连接中断 · 缓存报价'
-      : `${state === 'waiting' && !noConnection ? '连接中' : label} · ${watchlist.length}${compact.matches ? '' : ' 个自选'}`;
+      : `${state === 'waiting' && !anyOffline ? '连接中' : label} · ${watchlist.length}${compact.matches ? '' : ' 个自选'}`;
     document.querySelector('#feed-time').textContent = stamps.length ? latest : '';
-    document.querySelector('#quote-updated').textContent = allStale ? '非实时 · 重新连接后自动刷新，过期行情暂停提醒' : `更新于 ${latest} · Binance 现货`;
+    document.querySelector('#quote-updated').textContent = allStale ? '非实时 · 重新连接后自动刷新，过期行情暂停提醒' : `更新于 ${latest} · ${sourceText} 现货`;
     updateScrollHint();
     for (const item of list.children) {
       const quote = quotes.get(item.dataset.symbol);
@@ -87,8 +91,10 @@
       const change = item.querySelector('.quote-notice');
       item.querySelector('.quote-price').textContent = quote?.price ?? '—';
       const age = item.querySelector('.quote-age');
-      age.hidden = !waiting && (!stale || allStale);
-      age.textContent = waiting ? '等待报价…' : '非实时';
+      const source = item.dataset.source;
+      age.textContent = quoteNote(quote, withSources ? source : '');
+      age.hidden = !age.textContent || (allStale && !withSources);
+      row.dataset.offline = String(quote?.connection === 'offline');
       row.dataset.waiting = String(waiting);
       row.dataset.stale = String(stale);
       change.textContent = waiting ? '待报价' : (quote.change ?? '—').replace('-', '−');
@@ -100,12 +106,14 @@
       const base = item.querySelector('.ticker').textContent;
       const showChange = document.body.dataset.showChange !== 'false';
       const summary = waiting ? '等待报价' : `${quote.price} USDT${showChange ? `，24 小时涨跌 ${quote.change ?? '暂无'}` : ''}`;
-      row.setAttribute('aria-label', `${base}，${summary}${stale ? '，已过期' : ''}，设置到价提醒`);
+      row.setAttribute('aria-label', `${base}，${source}，${summary}${stale ? '，已过期' : ''}，设置到价提醒`);
     }
   }
 
   function render(pairs) {
     watchlist = pairs;
+    withSources = showSources(pairs);
+    sourceText = [...new Set(pairs.map(exchangeName))].join(' / ');
     empty.hidden = pairs.length > 0;
     for (const el of [scroll, document.querySelector('#quote-head'), document.querySelector('#quote-footer')]) el.hidden = !pairs.length;
     list.replaceChildren(...pairs.map(quoteRow));
@@ -144,11 +152,12 @@
     confirmRemove.disabled = true;
     window.tickViews.open(removeDialog);
     try {
-      const [rules, records] = await Promise.all([invoke('list_rules', { symbol: pair.symbol }), invoke('alert_history')]);
+      const [rules, history] = await Promise.all([invoke('list_rules', { symbol: pair.symbol }), invoke('alert_history')]);
       if (!removeDialog.open || pendingRemoval !== pair) return;
+      const records = history.filter(record => record.pair.symbol === pair.symbol);
       document.querySelector('#remove-heading').textContent = '触发记录 · ' + records.length + ' 条';
       window.tickRecords(document.querySelector('#remove-records'), records.slice(0,3));
-      removeMessage.textContent = `移出 ${pair.base} 将暂停 ${rules.length} 条提醒`;
+      removeMessage.textContent = `移出 ${pairLabel(pair)} 将暂停 ${rules.length} 条提醒`;
       const counts = { buy: 0, takeProfit: 0, stopLoss: 0 };
       for (const rule of rules) counts[rule.kind] += 1;
       const parts = Object.entries(counts).filter(([, n]) => n > 0).map(([kind, n]) => `${n} 条${tierNames[kind]}`);
@@ -186,17 +195,18 @@
       handle.className = 'sort-handle';
       handle.type = 'button';
       handle.textContent = '⠿';
-      handle.setAttribute('aria-label', `调整 ${pair.base} 顺序，方向键上下移动`);
+      const name = withSources ? pairLabel(pair) : pair.base;
+      handle.setAttribute('aria-label', `调整 ${name} 顺序，方向键上下移动`);
       const number = document.createElement('small');
       number.textContent = index + 1;
       const label = document.createElement('strong');
-      label.textContent = pair.base + ' / ' + pair.quote;
+      label.textContent = pairLabel(pair);
       li.append(handle, number, label);
       if (!index) {
         const tag = document.createElement('span'); tag.className = 'first-tag'; tag.textContent = '任务栏'; li.append(tag);
       }
       const remove = document.createElement('button');
-      remove.className = 'remove-item'; remove.textContent = '×'; remove.setAttribute('aria-label', '移出 ' + pair.base);
+      remove.className = 'remove-item'; remove.textContent = '×'; remove.setAttribute('aria-label', '移出 ' + name);
       remove.addEventListener('click', () => requestRemoval(pair));
       li.append(remove);
       handle.addEventListener('keydown', event => {
@@ -250,9 +260,11 @@
     matches = [];
     results.replaceChildren();
   }
-  function openSearch() {
+  async function openSearch() {
+    await window.tickWindowSettingsSaved();
     resetSearch();
     search.value = '';
+    exchangePicker.value = document.querySelector('#market-source').value;
     window.tickViews.open(searchDialog);
     search.focus();
   }
@@ -266,8 +278,9 @@
 
   function searchResult(pair) {
     const item = document.createElement('li');
+    item.dataset.symbol = pair.symbol;
     const label = document.createElement('span');
-    label.textContent = pair.base + ' / ' + pair.quote;
+    label.textContent = pairLabel(pair);
     const full = document.createElement('small');
     full.textContent = assetNames[pair.base] || '';
     const add = document.createElement('button');
@@ -275,6 +288,7 @@
     add.disabled = watchlist.some((current) => current.symbol === pair.symbol);
     add.textContent = add.disabled ? '已添加' : '添加';
     add.setAttribute('aria-label', `${add.textContent} ${name(pair)}`);
+    add.setAttribute('aria-description', exchangeName(pair));
     add.addEventListener('click', async () => {
       const version = searchVersion;
       if (await edit({ type: 'add', symbol: pair.symbol }, searchError) && searchDialog.open && version === searchVersion) {
@@ -285,15 +299,16 @@
     item.append(label, full, add);
     return item;
   }
-  search.addEventListener('input', () => {
+  function searchPairs() {
     resetSearch();
     const version = searchVersion;
     const query = search.value.trim();
+    const exchange = exchangePicker.value;
     if (!query) return;
     searchStatus.textContent = '正在搜索…';
     searchTimer = setTimeout(async () => {
       try {
-        const pairs = await invoke('search_pairs', { query });
+        const pairs = await invoke('search_pairs', { query, exchange });
         if (version !== searchVersion) return;
         matches = pairs;
         searchStatus.textContent = pairs.length ? `搜索结果 · ${pairs.length}` : '没有匹配的现货交易对。';
@@ -304,6 +319,11 @@
         searchError.textContent = String(failure);
       }
     }, 140);
+  }
+  search.addEventListener('input', searchPairs);
+  exchangePicker.addEventListener('change', () => {
+    searchPairs();
+    search.focus();
   });
 
   document.querySelector('#retry-quotes').addEventListener('click', async event => {

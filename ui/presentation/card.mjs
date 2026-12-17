@@ -1,10 +1,12 @@
 // 悬停卡片：全部自选、走势线、点击进详情、空态入口。
 import { h } from './dom.mjs';
 import { sparkPath, sparkTone } from './sparkline.mjs';
+import { exchangeName, showSources } from '../exchange.mjs';
 
 export function renderCard(el, rows, ctx) {
+  const withSources = showSources(rows);
   const body = rows.length
-    ? rows.map((row) => cardRow(row, ctx))
+    ? rows.map((row) => cardRow(row, ctx, withSources))
     : [
         h(
           'button',
@@ -25,7 +27,7 @@ export function renderCard(el, rows, ctx) {
   );
 }
 
-function cardRow(row, ctx) {
+function cardRow(row, ctx, withSources) {
   const spark = row.spark?.length > 1
     ? h(
         'svg',
@@ -39,9 +41,10 @@ function cardRow(row, ctx) {
     : null;
   return h(
     'div',
-    { class: 'card-row', onclick: () => ctx.openPair(row.symbol, row.base) },
+    { class: 'card-row', onclick: () => ctx.openPair(row) },
     h('i', { class: 'pres-unread', hidden: !ctx.unread.has(row.symbol) }),
     h('span', { class: 'pres-base' }, row.base),
+    withSources && h('small', { class: 'pres-source' }, exchangeName(row)),
     spark,
     h(
       'span',

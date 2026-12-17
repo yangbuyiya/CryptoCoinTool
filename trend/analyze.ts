@@ -5,6 +5,7 @@ import { buildForecast } from '../vendor/trend-workbench/forecast.ts';
 import { deriveHigherFromPrimary } from '../vendor/trend-workbench/higher-from-primary.ts';
 import type { Candle, MarketData, Interval } from '../vendor/trend-workbench/market-types.ts';
 import {higherInterval,candleAvailableAt} from '../vendor/trend-workbench/timeframe-context.ts';
+import { exchangeName } from '../ui/exchange.mjs';
 
 // A fractal first becomes observable when the right non-containing bar closes.
 // A later inclusion may extend that bar but must not postpone the first observation.
@@ -27,9 +28,10 @@ export function analyzeHistory(bars:Candle[]){
 
 export function analyzeHourly(symbol: string, bars: Candle[], closedAtMs: number, interval:Interval='1h', months:Candle[]=[]) {
   const candles = bars.map(bar => ({ ...bar, closed: true }));
+  const exchange = exchangeName({symbol});
   const data: MarketData = {
-    instrument: { id: 'crypto:' + symbol, market: 'crypto', symbol, name: symbol, exchange: 'Binance', currency: 'USDT' },
-    candles, interval, asOf: new Date(closedAtMs).toISOString(), source: 'Binance',
+    instrument: { id: 'crypto:' + symbol, market: 'crypto', symbol, name: symbol, exchange, currency: 'USDT' },
+    candles, interval, asOf: new Date(closedAtMs).toISOString(), source: exchange,
     adjustment: 'unadjusted', warnings: [], availableIntervals: [interval], delayNotice: '',
   };
   const context = { market: data.instrument.market, symbol, interval: data.interval, source: data.source, adjustment: data.adjustment };

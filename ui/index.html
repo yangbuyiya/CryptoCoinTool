@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="app.css">
   <link rel="stylesheet" href="presentation/presentation.css">
   <script src="views.js" defer></script>
-  <script src="watchlist.js" defer></script>
-  <script src="alerts.js" defer></script>
+  <script type="module" src="watchlist.js"></script>
+  <script type="module" src="alerts.js"></script>
   <script src="window.js" defer></script>
   <script src="updates.js" defer></script>
   <script type="module" src="presentation/index.mjs"></script>
@@ -47,9 +47,9 @@
     <div id="watchlist-empty" hidden>
       <span class="empty-plus" aria-hidden="true">＋</span>
       <h2>还没有自选币种</h2>
-      <p>从 Binance 的 USDT 现货交易对搜索并添加。第一个添加的币种会成为任务栏展示项。</p>
+      <p>可同时添加 Binance 和 OKX 的 USDT 现货。首个自选会显示在任务栏。</p>
       <button id="add-first" type="button" class="empty-action" aria-haspopup="dialog">＋ 添加第一个币种</button>
-      <small>提示：按 / 可直接唤起搜索 · 数据源 Binance 现货</small>
+      <small>按 / 可直接搜索交易对</small>
     </div>
     <p id="watchlist-error" class="error" role="alert"></p>
   </main>
@@ -60,10 +60,16 @@
       <button class="close-view" data-close aria-label="返回行情">×</button>
     </header>
     <div class="view-body manage-body">
-      <label class="search-field"><span class="glyph" aria-hidden="true">&#xE721;</span>
-        <span class="sr-only">搜索现货交易对</span>
-        <input id="market-search" type="search" placeholder="搜索 Binance USDT 现货交易对，如 ETH / SOL" autocomplete="off" autofocus>
-      </label>
+      <div class="market-picker">
+        <select id="market-exchange" aria-label="搜索交易所">
+          <option value="binance">Binance</option>
+          <option value="okx">OKX</option>
+        </select>
+        <label class="search-field"><span class="glyph" aria-hidden="true">&#xE721;</span>
+          <span class="sr-only">搜索 USDT 现货交易对</span>
+          <input id="market-search" type="search" placeholder="搜索 USDT 现货，如 ETH" autocomplete="off" autofocus>
+        </label>
+      </div>
       <p id="search-error" class="error" role="alert"></p>
       <p id="search-status" class="section-label" role="status"></p>
       <ul id="search-results" class="manage-list" aria-label="搜索结果"></ul>
@@ -86,6 +92,13 @@
       </div>
       <section class="settings-view" data-view="general" aria-label="通用" hidden>
         <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>通用</strong></header>
+        <label class="pref-line market-source-line">
+          <span>默认行情来源<small>仅用于新增自选，已有自选与提醒不变。</small></span>
+          <select id="market-source" disabled>
+            <option value="binance">Binance</option>
+            <option value="okx">OKX</option>
+          </select>
+        </label>
         <label class="pref-line"><span>置顶显示<small>始终位于其他窗口之上</small></span><input id="keep-on-top" type="checkbox" role="switch"></label>
         <div class="pref-opacity"><label for="opacity">不透明度</label><output for="opacity" id="opacity-value">100%</output>
           <input id="opacity" type="range" min="45" max="100" value="100"><small>45%</small><small>100%</small>
@@ -97,7 +110,7 @@
       </section>
       <section class="settings-view" data-view="display" aria-label="显示" hidden>
         <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>显示</strong></header>
-        <label class="pref-line"><span>24h 涨跌幅<small>自选列表的币安 24 小时口径涨跌</small></span><input id="show-change" type="checkbox" role="switch"></label>
+        <label class="pref-line"><span>24h 涨跌幅<small>按各交易所最近 24 小时的价格计算</small></span><input id="show-change" type="checkbox" role="switch"></label>
         <div class="pref-line presentation-line"><span>展示模式<small>更隐蔽的看盘形态</small></span>
           <span class="segments presentation-modes" role="group" aria-label="展示模式">
             <button type="button" data-presentation="default" aria-pressed="true">默认</button>
@@ -171,7 +184,7 @@
         <svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="蜡烛、成交量和 MACD"></svg>
         <div id="chart-empty"></div>
       </div>
-      <footer class="chart-foot"><span id="chart-direction"></span><span>Binance 现货 · USDT</span><time id="chart-close"></time></footer>
+      <footer class="chart-foot"><span id="chart-direction"></span><span id="chart-source"></span><time id="chart-close"></time></footer>
     </section>
   </dialog>
   <dialog data-panel="editor" id="editor-dialog" aria-labelledby="editor-heading">

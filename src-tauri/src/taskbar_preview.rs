@@ -449,7 +449,7 @@ fn render(data: &Preview, max_size: [u32; 2], dpi: u32) -> Option<Bitmap> {
                 );
             }
             line(
-                &format!("{} / USDT", row.base),
+                &format!("{} / USDT · {}", row.base, row.exchange.name()),
                 pad,
                 29,
                 x,
@@ -616,7 +616,8 @@ mod tests {
     fn preview_fits_dwm_limits_at_standard_and_high_dpi() {
         let preview = Preview {
             first: Some(Row {
-                symbol: "SHIBUSDT".into(),
+                exchange: crypto_coin_tool::store::Exchange::Okx,
+                symbol: "SHIB-USDT".into(),
                 base: "SHIB".into(),
                 price: Some("0.00000001234567".into()),
                 change: Some("-23.45%".into()),
@@ -652,6 +653,7 @@ mod tests {
     fn neutral_preview_renders_without_market_content() {
         let preview = Preview {
             first: Some(Row {
+                exchange: crypto_coin_tool::store::Exchange::Binance,
                 symbol: "BTCUSDT".into(),
                 base: "BTC".into(),
                 price: Some("123,456.78".into()),

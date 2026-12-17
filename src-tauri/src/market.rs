@@ -1,4 +1,5 @@
 use crate::interval::Interval;
+use crate::okx;
 use crate::store::{Exchange, Pair};
 use futures_util::{SinkExt, StreamExt};
 use rust_decimal::Decimal;
@@ -59,7 +60,11 @@ fn demo_history(
         .step_by(HOUR_MS as usize)
         .map(|at| {
             let k = (at - epoch) / HOUR_MS;
-            let scale = if symbol == "SHIBUSDT" { 1e-7 } else { 1. };
+            let scale = if matches!(symbol, "SHIBUSDT" | "SHIB-USDT") {
+                1e-7
+            } else {
+                1.
+            };
             let open = demo_value(k - 1) * scale;
             let close = demo_value(k) * scale;
             Candle {
@@ -118,11 +123,27 @@ struct Subscription {
     symbols: Vec<String>,
 }
 
-pub struct Market {
-    http: reqwest::Client,
+// 每个交易所单独缓存目录、管理连接及订阅版本，修改一侧不会中断另一侧。
+struct Feed {
     catalog: OnceCell<Vec<Pair>>,
     subscriptions: watch::Sender<Subscription>,
     connection: Mutex<Connection>,
+}
+
+impl Feed {
+    fn new() -> Self {
+        Self {
+            catalog: OnceCell::new(),
+            subscriptions: watch::Sender::new(Subscription::default()),
+            connection: Mutex::new(Connection::Connecting),
+        }
+    }
+}
+
+pub struct Market {
+    http: reqwest::Client,
+    binance: Feed,
+    okx: Feed,
     quotes: Mutex<HashMap<String, Quote>>,
     sparks: Mutex<HashMap<String, Vec<f64>>>,
     demo: bool,
@@ -141,9 +162,8 @@ impl Market {
                 .connect_timeout(Duration::from_secs(5))
                 .timeout(Duration::from_secs(10))
                 .build()?,
-            catalog: OnceCell::new(),
-            subscriptions: watch::Sender::new(Subscription::default()),
-            connection: Mutex::new(Connection::Connecting),
+            binance: Feed::new(),
+            okx: Feed::new(),
             quotes: Mutex::new(HashMap::new()),
             sparks: Mutex::new(HashMap::new()),
             demo,
@@ -154,6 +174,13 @@ impl Market {
             #[cfg(debug_assertions)]
             trend_clock_offset: Default::default(),
         })
+    }
+
+    fn feed(&self, exchange: Exchange) -> &Feed {
+        match exchange {
+            Exchange::Binance => &self.binance,
+            Exchange::Okx => &self.okx,
+        }
     }
 
     pub async fn hourly_history(
@@ -172,7 +199,9 @@ impl Market {
         interval: Interval,
         before_ms: Option<u64>,
     ) -> Result<crate::candles::HourlyHistory, String> {
+        let exchange = Exchange::for_symbol(symbol);
         if !self
+            .feed(exchange)
             .subscriptions
             .borrow()
             .symbols
@@ -205,6 +234,16 @@ impl Market {
                 bar.time * 1000 >= after_close_ms.unwrap_or(0).max(1_503_014_400_000)
             });
             return Ok(batch);
+        }
+        if exchange == Exchange::Okx {
+            return crate::candles::fetch_okx(
+                &self.http,
+                symbol,
+                after_close_ms,
+                interval,
+                before_ms,
+            )
+            .await;
         }
         crate::candles::fetch(
             &self.http,
@@ -243,19 +282,21 @@ impl Market {
         now_ms().saturating_add_signed(self.trend_clock_offset.load(Ordering::Relaxed))
     }
 
-    pub fn connection(&self) -> Connection {
-        *self.connection.lock().unwrap()
+    pub fn connection(&self, exchange: Exchange) -> Connection {
+        *self.feed(exchange).connection.lock().unwrap()
     }
 
-    pub async fn catalog(&self) -> Result<&[Pair], String> {
+    pub async fn catalog(&self, exchange: Exchange) -> Result<&[Pair], String> {
+        let catalog = &self.feed(exchange).catalog;
         if self.demo {
-            return Ok(self
-                .catalog
-                .get_or_init(|| async { crate::watchlist::demo_catalog() })
+            return Ok(catalog
+                .get_or_init(|| async { crate::watchlist::demo_catalog_for(exchange) })
                 .await);
         }
-        let pairs = self
-            .catalog
+        if exchange == Exchange::Okx {
+            return Ok(catalog.get_or_try_init(|| okx::catalog(&self.http)).await?);
+        }
+        let pairs = catalog
             .get_or_try_init(|| async {
                 let response = self
                     .http
@@ -290,30 +331,46 @@ impl Market {
     }
 
     pub fn set_pairs(&self, pairs: &[Pair]) {
-        let mut symbols: Vec<_> = pairs.iter().map(|pair| pair.symbol.clone()).collect();
-        symbols.sort_unstable();
         let mut quotes = self.quotes.lock().unwrap();
         let mut sparks = self.sparks.lock().unwrap();
-        self.subscriptions.send_if_modified(|current| {
-            if current.symbols == symbols {
-                return false;
-            }
-            quotes.retain(|symbol, _| symbols.binary_search(symbol).is_ok());
-            sparks.retain(|symbol, _| symbols.binary_search(symbol).is_ok());
-            current.revision += 1;
-            current.symbols = symbols;
-            true
-        });
+        for exchange in [Exchange::Binance, Exchange::Okx] {
+            let mut symbols: Vec<_> = pairs
+                .iter()
+                .filter(|pair| pair.exchange == exchange)
+                .map(|pair| pair.symbol.clone())
+                .collect();
+            symbols.sort_unstable();
+            self.feed(exchange)
+                .subscriptions
+                .send_if_modified(|current| {
+                    if current.symbols == symbols {
+                        return false;
+                    }
+                    for removed in current
+                        .symbols
+                        .iter()
+                        .filter(|s| symbols.binary_search(s).is_err())
+                    {
+                        quotes.remove(removed);
+                        sparks.remove(removed);
+                    }
+                    current.revision += 1;
+                    current.symbols = symbols;
+                    true
+                });
+        }
     }
 
     pub fn retry(&self) {
-        self.subscriptions.send_if_modified(|current| {
-            if current.symbols.is_empty() {
-                return false;
-            }
-            current.revision += 1;
-            true
-        });
+        for feed in [&self.binance, &self.okx] {
+            feed.subscriptions.send_if_modified(|current| {
+                if current.symbols.is_empty() {
+                    return false;
+                }
+                current.revision += 1;
+                true
+            });
+        }
     }
 
     pub fn quotes(&self) -> HashMap<String, Quote> {
@@ -357,7 +414,8 @@ impl Market {
             return Err("行情模拟只在测试模式中可用".into());
         }
         let mut quotes = self.quotes.lock().unwrap();
-        if self
+        let feed = self.feed(Exchange::for_symbol(symbol));
+        if feed
             .subscriptions
             .borrow()
             .symbols
@@ -379,9 +437,8 @@ impl Market {
             time_ms,
         };
         let previous = quotes.insert(symbol.into(), quote.clone());
-        drop(quotes);
         self.record_spark(symbol, price);
-        *self.connection.lock().unwrap() = if stale {
+        *feed.connection.lock().unwrap() = if stale {
             Connection::Offline
         } else {
             Connection::Live
@@ -391,7 +448,10 @@ impl Market {
 
     fn accept(&self, revision: u64, quote: Quote) -> Option<bool> {
         let mut quotes = self.quotes.lock().unwrap();
-        let subscribed = self.subscriptions.borrow();
+        let subscribed = self
+            .feed(Exchange::for_symbol(&quote.symbol))
+            .subscriptions
+            .borrow();
         let now = now_ms();
         if revision != subscribed.revision
             || subscribed.symbols.binary_search(&quote.symbol).is_err()
@@ -406,7 +466,6 @@ impl Market {
             return None;
         }
         let previous = quotes.insert(quote.symbol.clone(), quote.clone());
-        drop(quotes);
         self.record_spark(&quote.symbol, quote.price);
         Some(previous.is_some_and(|old| !old.fresh_at(now)))
     }
@@ -415,10 +474,23 @@ impl Market {
         if self.demo {
             return;
         }
-        let mut subscriptions = self.subscriptions.subscribe();
+        tokio::join!(
+            self.run_feed(Exchange::Binance, STREAM, &on_quote),
+            self.run_feed(Exchange::Okx, okx::PUBLIC_WS, &on_quote)
+        );
+    }
+
+    async fn run_feed(
+        &self,
+        exchange: Exchange,
+        stream_url: &str,
+        on_quote: &(impl Fn(&Quote, bool) + Sync),
+    ) {
+        let feed = self.feed(exchange);
+        let mut subscriptions = feed.subscriptions.subscribe();
         loop {
             let active = subscriptions.borrow_and_update().clone();
-            *self.connection.lock().unwrap() = Connection::Connecting;
+            *feed.connection.lock().unwrap() = Connection::Connecting;
             if active.symbols.is_empty() {
                 if subscriptions.changed().await.is_err() {
                     return;
@@ -426,6 +498,9 @@ impl Market {
                 continue;
             }
             let deliver = |quote: Quote| {
+                if Exchange::for_symbol(&quote.symbol) != exchange {
+                    return;
+                }
                 if let Some(recovered) = self.accept(active.revision, quote.clone()) {
                     on_quote(&quote, recovered);
                 }
@@ -433,56 +508,50 @@ impl Market {
             tokio::select! {
                 biased;
                 result = subscriptions.changed() => if result.is_err() { return; },
-                _ = self.watch_symbols(STREAM, &active.symbols, &deliver) => {},
+                _ = self.watch_symbols(exchange, stream_url, &active.symbols, &deliver) => {},
             }
         }
     }
 
     async fn watch_symbols(
         &self,
+        exchange: Exchange,
         stream_url: &str,
         symbols: &[String],
         deliver: &(impl Fn(Quote) + Sync),
     ) {
+        let connection = &self.feed(exchange).connection;
         let streaming = AtomicBool::new(false);
         let stream_loop = async {
-            let streams = symbols
-                .iter()
-                .map(|s| format!("{}@miniTicker", s.to_ascii_lowercase()))
-                .collect::<Vec<_>>()
-                .join("/");
+            let url = match exchange {
+                Exchange::Binance => {
+                    let streams = symbols
+                        .iter()
+                        .map(|s| format!("{}@miniTicker", s.to_ascii_lowercase()))
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    format!("{stream_url}{streams}")
+                }
+                Exchange::Okx => stream_url.to_owned(),
+            };
             let mut failures = 0;
             loop {
-                if let Ok(Ok((mut socket, _))) = timeout(
-                    Duration::from_secs(10),
-                    tokio_tungstenite::connect_async(format!("{stream_url}{streams}")),
-                )
-                .await
-                {
-                    while let Ok(Some(Ok(message))) =
-                        timeout(Duration::from_secs(45), socket.next()).await
-                    {
-                        match message {
-                            Message::Text(frame) => {
-                                if let Some(quote) = decode_stream(&frame) {
-                                    streaming.store(true, Ordering::Relaxed);
-                                    *self.connection.lock().unwrap() = Connection::Live;
-                                    failures = 0;
-                                    deliver(quote);
-                                }
-                            }
-                            Message::Ping(_) => {
-                                if socket.flush().await.is_err() {
-                                    break;
-                                }
-                            }
-                            Message::Close(_) => break,
-                            _ => {}
+                let live = |quote: Quote| {
+                    streaming.store(true, Ordering::Relaxed);
+                    *connection.lock().unwrap() = Connection::Live;
+                    failures = 0;
+                    deliver(quote);
+                };
+                match exchange {
+                    Exchange::Binance => binance_stream(&url, live).await,
+                    Exchange::Okx => {
+                        if let Ok(mut socket) = okx::connect(&url).await {
+                            okx::stream(&mut socket, symbols, live).await;
                         }
                     }
                 }
                 if streaming.swap(false, Ordering::Relaxed) {
-                    *self.connection.lock().unwrap() = Connection::Offline;
+                    *connection.lock().unwrap() = Connection::Offline;
                 }
                 sleep(backoff(failures)).await;
                 failures = failures.saturating_add(1);
@@ -494,15 +563,18 @@ impl Market {
             loop {
                 if first || !streaming.load(Ordering::Relaxed) {
                     first = false;
-                    let fetched = self.fetch_snapshots(symbols, deliver).await;
+                    let fetched = match exchange {
+                        Exchange::Binance => self.fetch_snapshots(symbols, deliver).await.is_ok(),
+                        Exchange::Okx => okx::snapshots(&self.http, symbols, deliver).await.is_ok(),
+                    };
                     if !streaming.load(Ordering::Relaxed) {
-                        *self.connection.lock().unwrap() = if fetched.is_ok() {
+                        *connection.lock().unwrap() = if fetched {
                             Connection::Snapshot
                         } else {
                             Connection::Offline
                         };
                     }
-                    if fetched.is_err() {
+                    if !fetched {
                         let delay = SNAPSHOT_INTERVAL.max(backoff(failures));
                         failures = failures.saturating_add(1);
                         sleep(delay).await;
@@ -540,6 +612,33 @@ impl Market {
     }
 }
 
+async fn binance_stream(url: &str, mut deliver: impl FnMut(Quote) + Send) {
+    let Ok(Ok((mut socket, _))) = timeout(
+        Duration::from_secs(10),
+        tokio_tungstenite::connect_async(url),
+    )
+    .await
+    else {
+        return;
+    };
+    while let Ok(Some(Ok(message))) = timeout(Duration::from_secs(45), socket.next()).await {
+        match message {
+            Message::Text(frame) => {
+                if let Some(quote) = decode_stream(&frame) {
+                    deliver(quote);
+                }
+            }
+            Message::Ping(_) => {
+                if socket.flush().await.is_err() {
+                    break;
+                }
+            }
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+}
+
 fn backoff(failures: u32) -> Duration {
     Duration::from_secs((2 << failures.min(4)).min(30))
 }
@@ -574,11 +673,27 @@ struct Ticker {
 
 impl Ticker {
     fn into_quote(self) -> Option<Quote> {
-        let price = Decimal::from_str_exact(&self.last_price).ok()?;
+        Quote::from_prices(
+            self.symbol,
+            &self.last_price,
+            &self.open_price,
+            self.close_time,
+        )
+    }
+}
+
+impl Quote {
+    pub(crate) fn from_prices(
+        symbol: String,
+        last: &str,
+        open: &str,
+        time_ms: u64,
+    ) -> Option<Self> {
+        let price = Decimal::from_str_exact(last).ok()?;
         if price <= Decimal::ZERO {
             return None;
         }
-        let change = Decimal::from_str_exact(&self.open_price)
+        let change = Decimal::from_str_exact(open)
             .ok()
             .filter(|open| *open > Decimal::ZERO)
             .and_then(|open| {
@@ -588,10 +703,10 @@ impl Ticker {
                     .checked_mul(Decimal::new(100, 0))
             });
         Some(Quote {
-            symbol: self.symbol,
+            symbol,
             price,
             change,
-            time_ms: self.close_time,
+            time_ms,
         })
     }
 }
@@ -723,15 +838,52 @@ mod tests {
         assert_eq!(market.accept(1, tick("BTCUSDT", 42, now - 35_000)), None);
         market.accept(1, tick("ETHUSDT", 50, now)).unwrap();
         let at = now + 31_000;
-        let rows = crate::quotes::rows(pairs, &market.quotes(), at, Connection::Offline);
+        let rows = crate::quotes::rows(pairs, &market.quotes(), at, |_| Connection::Offline);
         assert!(rows[0].stale && !rows[1].stale);
         assert_eq!(rows[0].time_ms, Some(now - 30_000));
         assert_eq!(rows[0].price.as_deref(), Some("100.00"));
         market.accept(1, tick("BTCUSDT", 101, now)).unwrap();
-        let rows = crate::quotes::rows(pairs, &market.quotes(), at, Connection::Snapshot);
+        let rows = crate::quotes::rows(pairs, &market.quotes(), at, |_| Connection::Snapshot);
         assert!(!rows[0].stale);
         assert_eq!(rows[0].time_ms, Some(now));
         assert_eq!(rows[0].connection, Connection::Snapshot);
+    }
+
+    #[test]
+    fn independent_subscriptions_do_not_reset_each_other() {
+        use crate::watchlist::demo_catalog_for;
+        let market = Market::new(true).unwrap();
+        let pairs = [
+            demo_catalog_for(Exchange::Binance)[0].clone(),
+            demo_catalog_for(Exchange::Okx)[0].clone(),
+        ];
+        market.set_pairs(&pairs);
+        market
+            .demo_update("BTCUSDT", 150.into(), None, false)
+            .unwrap();
+        market
+            .demo_update("BTC-USDT", 123.into(), None, true)
+            .unwrap();
+        let rows =
+            crate::quotes::rows(&pairs, &market.quotes(), now_ms(), |e| market.connection(e));
+        assert_eq!(rows[0].connection, Connection::Live);
+        assert_eq!(rows[1].connection, Connection::Offline);
+        assert!(!rows[0].stale && rows[1].stale);
+        assert_eq!(market.spark("BTCUSDT").unwrap(), [150.0]);
+        assert_eq!(market.spark("BTC-USDT").unwrap(), [123.0]);
+        market.set_pairs(&pairs[1..]);
+        assert!(market.quote("BTCUSDT").is_none());
+        assert!(market.spark("BTCUSDT").is_none());
+        let update = Quote {
+            symbol: "BTC-USDT".into(),
+            price: 120.into(),
+            change: None,
+            time_ms: now_ms(),
+        };
+        assert_eq!(market.accept(1, update), Some(true));
+        assert_eq!(market.spark("BTC-USDT").unwrap(), [123.0, 120.0]);
+        assert_eq!(market.binance.subscriptions.borrow().revision, 2);
+        assert_eq!(market.okx.subscriptions.borrow().revision, 1);
     }
 
     #[test]
@@ -780,7 +932,10 @@ mod tests {
         market
             .demo_update("BTCUSDT", Decimal::new(121, 0), None, false)
             .unwrap();
-        assert_eq!(market.spark("BTCUSDT").as_deref(), Some(&[120.0, 121.0][..]));
+        assert_eq!(
+            market.spark("BTCUSDT").as_deref(),
+            Some(&[120.0, 121.0][..])
+        );
     }
 
     #[tokio::test]
@@ -788,7 +943,7 @@ mod tests {
     async fn live_catalog_snapshot_and_subscription() {
         let market = Market::new(false).unwrap();
         let selected = market
-            .catalog()
+            .catalog(Exchange::Binance)
             .await
             .unwrap()
             .iter()
@@ -834,7 +989,7 @@ mod tests {
             let _ = quotes.send(q);
         };
         let symbols = [selected.symbol];
-        let worker = market.watch_symbols(&disconnected, &symbols, &observe);
+        let worker = market.watch_symbols(Exchange::Binance, &disconnected, &symbols, &observe);
         tokio::select! {
             _ = worker => panic!("行情订阅进程意外退出"),
             result = timeout(Duration::from_secs(25), async {

@@ -37,14 +37,14 @@ const ctx = {
   rows: () => rows,
   unread,
   /** 从卡片打开某币种的详情页。 */
-  openPair(symbol, base) {
+  openPair({symbol, base, exchange}) {
     unread.delete(symbol);
     window.dispatchEvent(
-      new CustomEvent('edit-alerts', { detail: { symbol, base, quote: 'USDT' } }),
+      new CustomEvent('edit-alerts', { detail: { symbol, base, exchange, quote: 'USDT' } }),
     );
   },
   openManage() {
-    window.tickViews.open(document.querySelector('#search-dialog'));
+    document.querySelector('#open-search').click();
   },
   toggleTheme() {
     document.querySelector('#toggle-theme').click();

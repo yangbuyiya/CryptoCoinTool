@@ -619,7 +619,7 @@ mod tests {
                     .set_read_timeout(Some(Duration::from_secs(4)))
                     .unwrap();
                 let mut request = [0; 2048];
-                connection.read(&mut request).unwrap();
+                assert!(connection.read(&mut request).unwrap() > 0);
                 let body = manifest.to_string();
                 write!(connection, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
             });

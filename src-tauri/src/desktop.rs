@@ -247,8 +247,9 @@ fn notify_toast(
     let uri = format!("{id}://record/{}/{}", record.rule_id, record.time_ms);
     let direction = record_heading(record.kind, record.comparison, record.origin);
     let title = xml_text(&format!(
-        "{} {direction} {} 已触发",
+        "{} · {} {direction} {} 已触发",
         record.pair.base,
+        record.pair.exchange.name(),
         format_price(record.target)
     ));
     let price = xml_text(&format!(
@@ -300,8 +301,9 @@ fn notify_system(
     use tauri_plugin_notification::NotificationExt;
     let direction = record_heading(record.kind, record.comparison, record.origin);
     let title = format!(
-        "{} {direction} {} 已触发",
+        "{} · {} {direction} {} 已触发",
         record.pair.base,
+        record.pair.exchange.name(),
         format_price(record.target)
     );
     let body = format!(

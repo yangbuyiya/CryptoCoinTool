@@ -18,7 +18,7 @@
 
 ## Features
 
-- **Desktop prices.** See live Binance USDT spot prices and 24-hour changes. Keep the window on top, move or resize it, and adjust its background opacity. The default and compact presets are 312 × 180 and 280 × 140 logical pixels.
+- **Desktop prices.** See live USDT spot prices and 24-hour changes from Binance and OKX side by side. Keep the window on top, move or resize it, and adjust its background opacity. The default and compact presets are 312 × 180 and 280 × 140 logical pixels.
 - **Presentation modes and boss key.** Pick one of four shapes in Settings → Display: the default board, Subtle (three compact rows), Strip (an 18px bar showing every pair's price side by side, each with a swing underline for 24h change) or Trace (a 13px row of tiny monochrome sparklines). Hover any collapsed shape to expand a full card with a 48-point sparkline, and click a pair to open its detail view. Strip and Trace send no system notifications and the taskbar shows only the app name. A global boss key (Ctrl/⌘+Alt+H by default, remappable) hides or restores the widget in one keystroke while quotes and alerts keep running. The tray menu switches modes and hides the window too.
 - **Watchlist and taskbar (Windows).** Search for pairs and drag to reorder them. On Windows the first pair appears on the taskbar; hover to see its quote when taskbar labels are hidden. All watched pairs continue to update while the widget is minimized. Click the taskbar or tray icon to restore it; on macOS use the menu bar tray icon.
 - **Candlesticks and trends.** Switch between nine timeframes from one minute to one month. Toggle volume, MACD and price zones. Compare the hourly trend with the four-hour direction and set alerts for a stop and two targets.
@@ -125,8 +125,16 @@ cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_
 
 The second command uses Binance's public market data to check pair discovery, live subscriptions, and snapshot fallback.
 
+The OKX public catalog, ticker snapshots, live streams and candlestick history can be checked with `cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_okx -- --ignored`.
+
+## Market data source
+
+Choose Binance or OKX under Settings → General → Default market source (窗口设置 → 通用 → 默认行情来源). Binance remains the default for existing installations. Press `/` to search and add a spot pair. The exchange selector beside the search box overrides the default for that search session.
+
+You can keep BTC/USDT from both exchanges on the same watchlist. Each entry keeps its original source for quotes, charts, trends and alerts even after the default changes. A disconnected feed falls back to snapshots from that exchange. Stale quotes cannot trigger alerts. This feature uses only public data, requires no API key and has no access to account positions, orders or trading.
+
 ## Spot trend
 
-Click a watchlist row or the bell, then select the trend tab. It displays closed Binance hourly bars, the four-hour context from the same feed, and UTC close times. A neutral reading shows support and resistance. Returning to quotes restores the original window size.
+Click a watchlist row or the bell, then select the trend tab. It displays closed hourly bars from the selected exchange, the four-hour context from the same feed, and UTC close times. A neutral reading shows support and resistance. Returning to quotes restores the original window size.
 
 Each plan shows Set alert next to the stop and both take-profit levels. For example, a long plan with a 3,000 stop opens the editor prefilled with a long stop, a ≤ trigger and 3,000; change the price or cancel. Once saved, the tier monitors the price you confirmed: a later recalculation suggesting 2,980 leaves the saved tier at 3,000, and reopening the trend page never creates an extra rule. Long stops and short take-profits trigger at price ≤ target; long take-profits and short stops trigger at price ≥ target.

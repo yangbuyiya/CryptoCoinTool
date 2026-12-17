@@ -21,7 +21,7 @@ export function createChartController({store, visible, windowVisible, subscribe,
   now=Date.now, schedule=setTimeout, cancel=clearTimeout}) {
   let view, serial=0, timer;
   const current = v => v && view === v && visible();
-  const paint = v => { if (current(v)) render({...v, now:store.exchangeNow()}); };
+  const paint = v => { if (current(v)) render({...v, now:store.exchangeNow(v.symbol)}); };
   function hide() {
     const old = view;
     view=undefined;
@@ -64,7 +64,7 @@ export function createChartController({store, visible, windowVisible, subscribe,
   function tick(v) {
     if (!current(v)) return;
     if (now()-v.lastStream>15000) v.delayed=true;
-    if (v.entry) demand(v, floorTime(store.exchangeNow(),v.interval));
+    if (v.entry) demand(v, floorTime(store.exchangeNow(v.symbol),v.interval));
     else confirm(v);
     paint(v);
     if (current(v)) timer=schedule(()=>tick(v),1000);

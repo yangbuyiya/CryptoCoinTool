@@ -1,6 +1,6 @@
 use crate::{
     market::{Connection, Quote},
-    store::Pair,
+    store::{Exchange, Pair},
 };
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -9,6 +9,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Row {
+    pub exchange: Exchange,
     pub symbol: String,
     pub base: String,
     pub price: Option<String>,
@@ -26,7 +27,7 @@ pub fn rows(
     watchlist: &[Pair],
     quotes: &HashMap<String, Quote>,
     now: u64,
-    connection: Connection,
+    connection: impl Fn(Exchange) -> Connection,
 ) -> Vec<Row> {
     watchlist
         .iter()
@@ -34,6 +35,7 @@ pub fn rows(
             let quote = quotes.get(&pair.symbol);
             let change = quote.and_then(|q| q.change);
             Row {
+                exchange: pair.exchange,
                 symbol: pair.symbol.clone(),
                 base: pair.base.clone(),
                 price: quote.map(|q| format_price(q.price)),
@@ -41,7 +43,7 @@ pub fn rows(
                 negative: change.is_some_and(|value| value < Decimal::ZERO),
                 stale: quote.is_some_and(|q| !q.fresh_at(now)),
                 time_ms: quote.map(|q| q.time_ms),
-                connection,
+                connection: connection(pair.exchange),
                 spark: None,
             }
         })
@@ -53,6 +55,9 @@ pub fn summary(rows: &[Row], app_title: &str) -> String {
         return app_title.into();
     };
     let mut text = first.base.clone();
+    if first.exchange == Exchange::Okx {
+        text.push_str(" · OKX");
+    }
     if let Some(price) = &first.price {
         text.push(' ');
         text.push_str(price);
@@ -104,24 +109,24 @@ mod tests {
         };
         let quotes = HashMap::from([(q.symbol.clone(), q)]);
         assert_eq!(
-            summary(&rows(&selected, &quotes, 1_000, Connection::Live), "App"),
+            summary(
+                &rows(&selected, &quotes, 1_000, |_| Connection::Live),
+                "App"
+            ),
             "SHIB 0.0000123 +2.50%"
         );
         assert_eq!(
             summary(
-                &rows(
-                    &selected,
-                    &quotes,
-                    1_001 + MAX_QUOTE_AGE_MS,
+                &rows(&selected, &quotes, 1_001 + MAX_QUOTE_AGE_MS, |_| {
                     Connection::Offline
-                ),
+                }),
                 "App"
             ),
             "SHIB 0.0000123 +2.50% · 已过期"
         );
         assert_eq!(
             summary(
-                &rows(&selected[1..], &quotes, 1_000, Connection::Live),
+                &rows(&selected[1..], &quotes, 1_000, |_| Connection::Live),
                 "App"
             ),
             "BTC · 等待报价"

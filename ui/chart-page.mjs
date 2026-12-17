@@ -3,6 +3,7 @@ import {createChartController,chartStatus,countdown} from './chart-controller.mj
 import {createPlot} from './chart-plot.mjs';
 import {alertDraft} from './trend-view.mjs';
 import {intervals,shiftTime} from './interval.mjs';
+import {spotSource} from './exchange.mjs';
 
 const panel=document.querySelector('#chart-content');
 const native=window.__TAURI__;
@@ -16,7 +17,7 @@ const $=id=>document.getElementById('chart-'+id);
 const status=panel.querySelector('[role=status]'), retry=$('retry');
 const plot=createPlot($('plot'),(tag,view)=>{
   if(!visible() || !tag.action || view.state!=='ready' || selected.symbol!==view.symbol)return;
-  if(snapshots.exchangeNow()>=shiftTime(view.entry.closedAtMs,view.interval)){
+  if(snapshots.exchangeNow(view.symbol)>=shiftTime(view.entry.closedAtMs,view.interval)){
     controller.retry();
     return;
   }
@@ -96,6 +97,7 @@ for(const key of ['volume','macd']){
 }
 function render(view){
   const {quote,entry}=view, result=entry?.result;
+  $('source').textContent=spotSource(view);
   $('price').textContent=quote?.price??'—';
   $('change').textContent=quote?.change?.replace('-','−')??'待报价';
   $('change').dataset.tone=quote?.stale||!parseFloat(quote?.change)?'neutral':quote.negative?'down':'up';
