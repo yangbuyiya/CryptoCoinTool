@@ -6,6 +6,7 @@
   <title>刻度 TICK</title>
   <script src="theme.js"></script>
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="account.css">
   <link rel="stylesheet" href="presentation/presentation.css">
   <script src="views.js" defer></script>
   <script type="module" src="watchlist.js"></script>
@@ -13,6 +14,7 @@
   <script src="window.js" defer></script>
   <script src="updates.js" defer></script>
   <script type="module" src="presentation/index.mjs"></script>
+  <script type="module" src="account-page.mjs"></script>
 </head>
 <body>
   <main>
@@ -22,6 +24,11 @@
       <time id="feed-time"></time>
       <button id="toggle-pin" class="icon-button" type="button" aria-label="窗口置顶" title="窗口置顶" aria-pressed="false"></button>
       <button id="open-alerts" class="icon-button" type="button" aria-label="到价提醒" title="到价提醒" aria-haspopup="dialog"></button>
+      <button id="open-account" class="icon-button" type="button" aria-label="OKX 账户" title="OKX 账户" aria-haspopup="dialog">
+        <svg viewBox="0 0 16 16" width="15" height="15" stroke="currentColor" stroke-width="1.3" fill="none" aria-hidden="true">
+          <circle cx="8" cy="5" r="3"/><path d="M2.5 14a5.5 4.1 0 0 1 11 0" stroke-linecap="round"/>
+        </svg>
+      </button>
       <button id="toggle-theme" class="icon-button" type="button" aria-label="切换到浅色主题" title="切换到浅色主题"></button>
       <button id="open-settings" class="icon-button" type="button" aria-label="窗口设置" title="窗口设置" aria-haspopup="dialog"></button>
       <button id="minimize-window" class="icon-button" type="button" aria-label="收起到任务栏" title="收起到任务栏"></button>
@@ -39,6 +46,14 @@
       <p class="update-banner-note" hidden>安装期间行情和提醒会短暂停止。</p>
     </section>
     <div id="stale-banner" hidden><span id="stale-message"></span><button id="retry-quotes" type="button">重试</button></div>
+    <section id="account-summary" aria-label="OKX 合约持仓" hidden>
+      <button id="summary-open" type="button" aria-haspopup="dialog"></button>
+      <div id="summary-switch" hidden>
+        <button id="summary-prev" type="button" aria-label="上一笔持仓">‹</button>
+        <span id="summary-index"></span>
+        <button id="summary-next" type="button" aria-label="下一笔持仓">›</button>
+      </div>
+    </section>
     <div id="quote-head" class="quote-grid column-head" aria-hidden="true" hidden>
       <span>币种</span><span>最新价 / USDT</span><span>24h</span>
     </div>
@@ -99,6 +114,7 @@
             <option value="okx">OKX</option>
           </select>
         </label>
+        <button type="button" id="settings-account" aria-haspopup="dialog">OKX 账户<span>只读连接与凭据管理　›</span></button>
         <label class="pref-line"><span>置顶显示<small>始终位于其他窗口之上</small></span><input id="keep-on-top" type="checkbox" role="switch"></label>
         <div class="pref-opacity"><label for="opacity">不透明度</label><output for="opacity" id="opacity-value">100%</output>
           <input id="opacity" type="range" min="45" max="100" value="100"><small>45%</small><small>100%</small>
@@ -111,6 +127,10 @@
       <section class="settings-view" data-view="display" aria-label="显示" hidden>
         <header class="sub-head"><button type="button" class="text-button settings-back">‹ 返回</button><strong>显示</strong></header>
         <label class="pref-line"><span>24h 涨跌幅<small>按各交易所最近 24 小时的价格计算</small></span><input id="show-change" type="checkbox" role="switch"></label>
+        <label class="pref-line"><span>小窗显示持仓与浮盈亏<small>默认看板显示 OKX 持仓摘要和自选币种的多空盈亏</small></span><input id="show-position-summary" type="checkbox" role="switch" disabled></label>
+        <p id="summary-save-error" class="error" role="alert"></p>
+        <label class="pref-line"><span>防截图保护<small>显示 OKX 账户或持仓时，阻止截图和录屏捕获小窗</small></span><input id="screenshot-protection" type="checkbox" role="switch" disabled></label>
+        <p id="screenshot-save-error" class="error" role="alert"></p>
         <div class="pref-line presentation-line"><span>展示模式<small>更隐蔽的看盘形态</small></span>
           <span class="segments presentation-modes" role="group" aria-label="展示模式">
             <button type="button" data-presentation="default" aria-pressed="true">默认</button>
@@ -139,6 +159,56 @@
       </section>
       <p id="window-error" class="error" role="alert"></p>
     </div>
+  </dialog>
+
+  <dialog data-panel="account" id="account-dialog" aria-labelledby="account-heading">
+    <header class="detail-head" data-tauri-drag-region>
+      <h2 id="account-heading">OKX 合约</h2>
+      <span id="account-status" role="status"></span>
+      <button type="button" id="account-manage" hidden>管理连接</button>
+      <button type="button" id="account-back" hidden>查看持仓</button>
+      <button type="button" class="close-view" id="account-close" data-close aria-label="关闭账户面板">×</button>
+    </header>
+    <div id="account-monitor" hidden>
+      <div class="detail-tabs" role="group" aria-label="合约明细">
+        <button data-account-page="positions" type="button">持仓</button>
+        <button data-account-page="orders" type="button">当前委托</button>
+        <button data-account-page="algos" type="button">策略委托</button>
+        <span id="account-stream" role="status"></span>
+        <span id="account-fresh"></span>
+        <button id="account-refresh" type="button">刷新</button>
+      </div>
+      <p id="account-scope" hidden>仅含单向止盈止损、双向止盈止损、计划委托和移动止盈止损</p>
+    </div>
+    <p id="account-error" class="error" role="alert"></p>
+    <button id="account-retry" type="button" hidden>重新读取账户状态</button>
+    <div id="account-data" class="view-body" hidden>
+      <p id="account-notice" role="status"></p>
+      <div id="account-list"></div>
+    </div>
+    <section id="account-settings" class="view-body" aria-label="OKX 账户连接" hidden>
+      <h3 id="account-access"></h3>
+      <p id="account-help"></p>
+      <form id="account-form" autocomplete="off" hidden>
+        <label>注册站点<select id="account-site" autocomplete="off">
+          <option value="global">全球站 · OKX</option>
+          <option value="us">美国及澳大利亚 · app.okx.com</option>
+          <option value="eea">欧洲 · my.okx.com</option>
+        </select></label>
+        <label>API Key<input id="account-api-key" type="password" autocomplete="off" spellcheck="false" required></label>
+        <label>Secret Key<input id="account-secret-key" type="password" autocomplete="off" spellcheck="false" required></label>
+        <label>Passphrase<input id="account-passphrase" type="password" autocomplete="off" spellcheck="false" placeholder="创建 API Key 时设置的口令" required></label>
+        <div class="account-actions">
+          <label><input id="account-remember" type="checkbox" autocomplete="off">在本机记住</label>
+          <button class="primary" id="account-connect" type="submit">验证并连接</button>
+        </div>
+        <small>默认仅本次运行有效。勾选后将凭据保存至 Windows 凭据管理器或 macOS 钥匙串。</small>
+      </form>
+      <div class="account-actions">
+        <button type="button" id="account-disconnect" class="danger" hidden>断开并忘记</button>
+        <button type="button" id="account-restore" class="primary" hidden>重新验证</button>
+      </div>
+    </section>
   </dialog>
 
   <dialog data-panel="rules" id="rule-dialog" aria-labelledby="rule-heading">

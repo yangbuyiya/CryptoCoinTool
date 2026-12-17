@@ -104,6 +104,7 @@ pub fn toggle_window(app: &AppHandle) {
     };
     let visible = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true);
     let result = if visible {
+        crate::account::visibility(&window, true);
         window.hide()
     } else {
         window
@@ -111,6 +112,12 @@ pub fn toggle_window(app: &AppHandle) {
             .and_then(|_| window.unminimize())
             .and_then(|_| window.set_focus())
     };
+    if !visible || result.is_err() {
+        crate::account::visibility(
+            &window,
+            !window.is_visible().unwrap_or(false) || window.is_minimized().unwrap_or(true),
+        );
+    }
     if let Err(error) = result {
         eprintln!("老板键切换窗口失败：{error}");
     }

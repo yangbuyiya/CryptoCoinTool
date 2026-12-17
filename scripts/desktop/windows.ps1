@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('monitors','notifications','action','usage','minimized','chartSize')] [string]$Mode,
+    [ValidateSet('monitors','notifications','action','usage','minimized','chartSize','accountPreview','accountAffinity')] [string]$Mode,
     [string]$Identity,
     [string]$Argument
 )
@@ -28,6 +28,35 @@ public static class MonitorDpi {
         [pscustomobject]@{scale = $x / 96; position = @($point.X,$point.Y); area = @($area.Left,$area.Top,$area.Right,$area.Bottom)}
     }
     ConvertTo-Json -InputObject @($items) -Compress
+    return
+}
+if ($Mode -in @('accountPreview','accountAffinity')) {
+    $proc = Get-Process -Id ([int]$Argument)
+    if ($proc.MainWindowHandle -eq [IntPtr]::Zero -or $proc.Path -ne $Identity) {
+        throw 'Expected the isolated desktop test window'
+    }
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AccountPreview {
+    [DllImport("user32.dll", SetLastError = true)] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
+    public static uint Affinity(IntPtr window) {
+        uint value;
+        if (!GetWindowDisplayAffinity(window, out value))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return value;
+    }
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l, uint flags, uint timeout, out UIntPtr result);
+    public static void Request(IntPtr window) {
+        UIntPtr result;
+        // WM_DWMSENDICONICTHUMBNAIL with the bounds of a shell preview.
+        if (SendMessageTimeoutW(window, 0x0323, UIntPtr.Zero, new IntPtr((150 << 16) | 94), 2, 2500, out result) == IntPtr.Zero)
+            throw new Exception("Preview request failed");
+    }
+}
+'@
+    if ($Mode -eq 'accountPreview') { [AccountPreview]::Request($proc.MainWindowHandle) }
+    [AccountPreview]::Affinity($proc.MainWindowHandle) | ConvertTo-Json -Compress
     return
 }
 if ($Mode -eq 'chartSize') {

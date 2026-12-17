@@ -18,6 +18,8 @@
 
 ## Features
 
+- **Optional OKX account.** Check positions, unrealized P&L, open orders and algo orders for one live account. [Read-only access and credential removal](#view-an-okx-account)
+
 - **Desktop prices.** See live USDT spot prices and 24-hour changes from Binance and OKX side by side. Keep the window on top, move or resize it, and adjust its background opacity. The default and compact presets are 312 × 180 and 280 × 140 logical pixels.
 - **Presentation modes and boss key.** Pick one of four shapes in Settings → Display: the default board, Subtle (three compact rows), Strip (an 18px bar showing every pair's price side by side, each with a swing underline for 24h change) or Trace (a 13px row of tiny monochrome sparklines). Hover any collapsed shape to expand a full card with a 48-point sparkline, and click a pair to open its detail view. Strip and Trace send no system notifications and the taskbar shows only the app name. A global boss key (Ctrl/⌘+Alt+H by default, remappable) hides or restores the widget in one keystroke while quotes and alerts keep running. The tray menu switches modes and hides the window too.
 - **Watchlist and taskbar (Windows).** Search for pairs and drag to reorder them. On Windows the first pair appears on the taskbar; hover to see its quote when taskbar labels are hidden. All watched pairs continue to update while the widget is minimized. Click the taskbar or tray icon to restore it; on macOS use the menu bar tray icon.
@@ -132,6 +134,28 @@ The OKX public catalog, ticker snapshots, live streams and candlestick history c
 Choose Binance or OKX under Settings → General → Default market source (窗口设置 → 通用 → 默认行情来源). Binance remains the default for existing installations. Press `/` to search and add a spot pair. The exchange selector beside the search box overrides the default for that search session.
 
 You can keep BTC/USDT from both exchanges on the same watchlist. Each entry keeps its original source for quotes, charts, trends and alerts even after the default changes. A disconnected feed falls back to snapshots from that exchange. Stale quotes cannot trigger alerts. This feature uses only public data, requires no API key and has no access to account positions, orders or trading.
+
+## View an OKX account
+
+1. Create a dedicated API key on OKX with **Read** as its only permission. TICK rejects keys with trading, withdrawal or unknown permissions. Keep the credentials private and out of configuration files.
+2. Select OKX 账户 in the title bar or go to 窗口设置 → 通用 → OKX 账户. Select the [site where you registered](https://www.okx.com/docs-v5/en/#overview). Global, US/Australia and European accounts use `openapi.okx.com`, `us.okx.com` and `eea.okx.com` respectively. TICK never retries credentials on another site. Product availability depends on the account and region.
+3. Enter the API Key, Secret Key and API passphrase locally and select 验证并连接. Signed GET requests are limited to account configuration, positions, pending orders and pending algo orders. Clock correction uses public server time. TICK cannot place, amend or cancel orders, close positions, transfer funds or withdraw.
+
+**Positions (持仓)** shows perpetual and expiry futures in contracts, with unrealized P&L per position and no total across currencies. **Open orders (当前委托)** includes partially filled orders and their attached plans. **Algo orders (策略委托)** covers conditional and OCO take-profit/stop-loss orders, triggers and trailing stops. Grid, iceberg and other bots are outside this view.
+
+The visible view uses an authenticated OKX WebSocket for changes to positions and orders, with periodic REST checks and a manual refresh button. Between position updates, TICK estimates unrealized P&L using contract mark prices and labels it ≈ or 按标记价估算. If contract specifications are unavailable, it keeps the exchange value. Timing and pricing may differ from the mobile app.
+
+While reconnecting, TICK switches to snapshots about every five seconds. An incomplete result or 15 seconds without a valid update or heartbeat marks the details 非最新 and hides amounts on the board. An order disappearing does not confirm a fill. Check OKX for execution status. Minimizing or hiding the widget closes the detail view and suspends private queries.
+
+**Optional summary.** Enable 窗口设置 → 显示 → 小窗显示持仓与浮盈亏 to see one position on the default board. Use the arrows to switch positions and select a summary to open its details. The switch defaults to off and is independent of the account button, spot source and saved credentials.
+
+**Screenshot protection.** The separate 防截图保护 switch under 窗口设置 → 显示 defaults to off and persists across restarts. Enable it to ask the operating system to exclude the entire widget from captures while the OKX account panel or position summary is visible. Turning it off allows screenshots. Taskbar previews still hide account information. Support varies by operating system and capture tool.
+
+The same switch shows OKX P&L between the ticker and spot price for assets with positions. Longs appear above shorts. TICK prefers the OKX row and labels the amount OKX if only Binance is listed. Totals group positions by direction and settlement currency. For mixed currencies the row shows the currency count. Hover for individual amounts. Collapsed modes and hover cards hide account data. Close details and disable the summary before screen sharing.
+
+**Credential storage.** By default, credentials last only until exit. After a restart, even an enabled summary requires reconnection. Select 在本机记住 to save verified credentials in Windows Credential Manager or macOS Keychain. TICK checks permissions again on first use after restarting. A failed save leaves the connection valid for this run only.
+
+Before changing accounts, uninstalling or downgrading, select 管理连接 → 断开并忘记. This removes local access. Revoke the key separately on OKX. If deletion fails, unlock the vault and select 重试删除本机凭据. For manual removal, find the matching `com.cryptocointool.desktop.okx.<id>` in Credential Manager → Windows Credentials → Generic Credentials or in Keychain Access on macOS. The local app data file `okx-account/okx-vault.json` contains only the random ID and restore flag. Remove only the matching entry and retry deletion in the app.
 
 ## Spot trend
 

@@ -228,6 +228,8 @@ impl Default for ChartLayers {
 #[serde(default, rename_all = "camelCase")]
 pub struct DisplayPrefs {
     pub show_change: bool,
+    pub show_position_summary: bool,
+    pub screenshot_protection: bool,
     pub presentation: Presentation,
 }
 
@@ -235,6 +237,8 @@ impl Default for DisplayPrefs {
     fn default() -> Self {
         Self {
             show_change: true,
+            show_position_summary: false,
+            screenshot_protection: false,
             presentation: Presentation::Default,
         }
     }
@@ -509,18 +513,24 @@ mod tests {
         assert_eq!(config.market_source, Exchange::Binance);
         assert_eq!(config.display.presentation, Presentation::Default);
         assert!(config.display.show_change);
+        assert!(!config.display.show_position_summary);
+        assert!(!config.display.screenshot_protection);
         assert_eq!(config.window.boss_hotkey, None);
         // 编辑一次后落盘并重开，字段保留
         let mut store = Store::open(file).unwrap();
         store
             .edit(|c| {
                 c.display.presentation = Presentation::Strip;
+                c.display.show_position_summary = true;
+                c.display.screenshot_protection = true;
                 c.window.boss_hotkey = Some("Ctrl+Alt+KeyG".into());
                 Ok(())
             })
             .unwrap();
         let reopened = Store::open(folder.path().join("settings.json")).unwrap();
         assert_eq!(reopened.config().display.presentation, Presentation::Strip);
+        assert!(reopened.config().display.show_position_summary);
+        assert!(reopened.config().display.screenshot_protection);
         assert_eq!(
             reopened.config().window.boss_hotkey.as_deref(),
             Some("Ctrl+Alt+KeyG")

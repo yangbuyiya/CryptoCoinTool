@@ -34,6 +34,7 @@ pub enum Panel {
     Card,
     Manage,
     Settings,
+    Account,
     Rules,
     Chart,
     Focus,
@@ -111,6 +112,7 @@ pub fn set_panel(
             .unwrap_or([800.0, 560.0]),
         Panel::Manage => [420.0, 340.0],
         Panel::Settings => [320.0, 290.0],
+        Panel::Account => [540.0, 448.0],
         Panel::Rules | Panel::History => [420.0, 388.0],
         Panel::Editor => [340.0, 300.0],
     };
@@ -293,6 +295,7 @@ pub fn switch_presentation(
         config.display.presentation = presentation;
         Ok(())
     })?;
+    window.state::<crate::account::Account>().stop(false);
     apply_presentation(&window, presentation, previous == Presentation::Default)?;
     crate::desktop::rebuild_tray_menu(app);
     let _ = app.emit("presentation-changed", presentation);
@@ -476,13 +479,36 @@ fn place_at_saved(window: &WebviewWindow, settings: &WindowSettings) -> tauri::R
     Ok(())
 }
 
+// 更新单个开关时保留其他控件和托盘刚刚写入的值。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayPatch {
+    show_change: Option<bool>,
+    show_position_summary: Option<bool>,
+    screenshot_protection: Option<bool>,
+}
+
+impl DisplayPatch {
+    fn apply(self, display: &mut DisplayPrefs) {
+        if let Some(value) = self.show_change {
+            display.show_change = value;
+        }
+        if let Some(value) = self.show_position_summary {
+            display.show_position_summary = value;
+        }
+        if let Some(value) = self.screenshot_protection {
+            display.screenshot_protection = value;
+        }
+    }
+}
+
 #[tauri::command]
 pub fn set_display_prefs(
     store: State<'_, Mutex<Store>>,
-    prefs: DisplayPrefs,
+    prefs: DisplayPatch,
 ) -> Result<DisplayPrefs, String> {
     store.lock().unwrap().edit(|config| {
-        config.display = prefs.clone();
+        prefs.apply(&mut config.display);
         Ok(config.display.clone())
     })
 }
@@ -537,7 +563,11 @@ pub enum WindowAction {
 pub fn control_window(window: WebviewWindow, action: WindowAction) -> Result<(), String> {
     match action {
         WindowAction::Minimize => {
-            window.minimize().map_err(|error| error.to_string())?;
+            crate::account::visibility(&window, true);
+            if let Err(error) = window.minimize() {
+                crate::account::visibility(&window, false);
+                return Err(error.to_string());
+            }
             window.state::<crate::chart_stream::ChartStream>().stop();
             let _ = window.emit("trend-minimized", true);
             Ok(())
@@ -615,6 +645,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         }
         WindowEvent::Resized(_) => {
             if let Ok(minimized) = moved_window.is_minimized() {
+                crate::account::visibility(
+                    &moved_window,
+                    minimized || !moved_window.is_visible().unwrap_or(false),
+                );
                 if minimized {
                     moved_window
                         .state::<crate::chart_stream::ChartStream>()
@@ -725,6 +759,31 @@ fn fit_window(
 mod tests {
     use super::{contains_point, fit_window, right_aligned_anchor};
     use tauri::LogicalSize;
+
+    #[test]
+    fn display_switches_are_independent_of_other_settings() {
+        let mut display = super::DisplayPrefs::default();
+        assert!(!display.show_position_summary);
+        assert!(!display.screenshot_protection);
+        for patch in [
+            r#"{"screenshotProtection":true}"#,
+            r#"{"showPositionSummary":true}"#,
+            r#"{"showChange":false}"#,
+        ] {
+            display.presentation = super::Presentation::Trace;
+            serde_json::from_str::<super::DisplayPatch>(patch)
+                .unwrap()
+                .apply(&mut display);
+        }
+        assert_eq!(display.presentation, super::Presentation::Trace);
+        assert!(display.screenshot_protection);
+        serde_json::from_str::<super::DisplayPatch>(r#"{"screenshotProtection":false}"#)
+            .unwrap()
+            .apply(&mut display);
+        assert!(!display.screenshot_protection);
+        assert!(!display.show_change);
+        assert!(display.show_position_summary);
+    }
 
     #[test]
     fn right_alignment_keeps_the_top_right_corner_fixed() {

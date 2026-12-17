@@ -14,6 +14,7 @@ use tokio::sync::Notify;
 
 #[cfg(debug_assertions)]
 mod acceptance;
+mod account;
 mod boss_hotkey;
 mod chart_stream;
 mod desktop;
@@ -383,6 +384,9 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
             let minimized = window.is_minimized().unwrap_or(true);
             // 老板键隐藏等同「看不见的最小化」：停掉看板订阅并暂停报价下发。
             let hidden = minimized || !window.is_visible().unwrap_or(false);
+            if previous_minimized != Some(hidden) {
+                account::visibility(&window, hidden);
+            }
             if hidden && previous_minimized != Some(true) {
                 app.state::<chart_stream::ChartStream>().stop();
             }
@@ -447,10 +451,16 @@ fn main() {
             let settings = std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG")
                 .map(std::path::PathBuf::from)
                 .unwrap_or(settings);
+            let account_dir = app.path().app_local_data_dir()?.join("okx-account");
+            #[cfg(debug_assertions)]
+            let account_dir = std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG")
+                .map(|_| settings.with_file_name("okx-account"))
+                .unwrap_or(account_dir);
             let store = Store::open(settings)?;
             let demo =
                 cfg!(debug_assertions) && std::env::var_os("CRYPTO_COIN_TOOL_DEMO").is_some();
             let market = Arc::new(Market::new(demo)?);
+            app.manage(account::Account::new(account_dir));
             market.set_pairs(&store.config().watchlist);
             app.manage(market.clone());
             app.manage(Mutex::new(store));
@@ -490,6 +500,18 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            account::account_status,
+            account::account_connect,
+            account::account_restore,
+            account::account_disconnect,
+            account::account_fetch,
+            account::account_stream,
+            account::account_refresh,
+            account::account_stop,
+            account::account_protect,
+            account::account_cleared,
+            #[cfg(debug_assertions)]
+            account::demo_account,
             list_watchlist,
             hourly_history,
             chart_layers,

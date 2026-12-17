@@ -1,0 +1,230 @@
+#open-account::before { content: none; }
+#open-account svg { pointer-events: none; }
+#settings-account {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 6px 0;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+#settings-account span { color: var(--muted); font-size: 10px; }
+#summary-save-error, #screenshot-save-error { font-size: 10px; }
+
+:root:not([data-presentation="default"]) #account-summary { display: none !important; }
+#account-summary {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-block: 1px solid var(--line);
+  background: color-mix(in srgb, var(--link-surface) 43%, transparent);
+}
+#account-summary button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  min-height: 22px;
+}
+#account-summary button:hover { background: var(--icon-hover); }
+#summary-open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+  justify-items: stretch;
+  text-align: left;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--muted);
+}
+#summary-open[data-warning] { color: var(--amber); }
+#summary-open > span { display: flex; align-items: baseline; justify-content: space-between; gap: 3px; }
+#summary-open strong { font: 600 11px/14px var(--mono); color: var(--text); }
+#summary-open strong, #summary-open b { overflow-wrap: anywhere; }
+#summary-open b { flex-shrink: 0; max-width: 50%; font-weight: 500; color: var(--text); }
+#summary-open em { flex-shrink: 0; font-style: normal; }
+#account-summary[data-state="fallback"] #summary-open em { color: var(--amber); }
+#account-summary[data-state="live"] #summary-open em::before,
+#account-stream::before {
+  display: inline-block;
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--down);
+  margin-right: 4px;
+  vertical-align: 2px;
+}
+#summary-switch { display: flex; align-items: center; font: 10px var(--mono); }
+#summary-switch button { min-width: 17px; color: var(--link); font: 17px/1 sans-serif; }
+#summary-index { color: var(--muted); }
+#account-summary [data-tone="up"], #account-list [data-tone="up"] { color: var(--up); }
+#account-summary [data-tone="down"], #account-list [data-tone="down"] { color: var(--down); }
+main:has(#account-summary:not([hidden])) { overflow-y: auto; scrollbar-width: thin; }
+#account-summary:not([hidden]) ~ #quote-scroll { min-height: 35px; }
+#account-summary:not([hidden]) ~ #watchlist-empty .empty-plus { display: none; }
+@media (max-height: 170px) {
+  #account-summary:not([hidden]) ~ #watchlist-empty :is(p, small) { display: none; }
+  #account-summary:not([hidden]) ~ #watchlist-empty h2 { font-size: 11px; }
+}
+@media (max-width: 245px) {
+  #account-summary { flex-wrap: wrap; }
+  #summary-open { min-width: 100%; }
+  #summary-switch { margin-inline: auto; }
+}
+
+/* 仅有持仓的币种分出两行，原价、涨跌幅和整行点击区保持不变。 */
+.quote-positions { display: none; }
+:root[data-presentation="default"] body[data-show-position-summary="true"] .quote-positions {
+  display: grid;
+  grid-template-rows: repeat(2, 14px);
+  grid-template-columns: auto minmax(0, 1fr);
+  container-type: inline-size;
+  color: var(--muted);
+}
+.quote-row:has(.quote-positions) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr) max-content 66px;
+}
+body[data-show-change="false"] .quote-row:has(.quote-positions) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr) max-content;
+}
+.quote-positions [data-direction] {
+  grid-column: 2;
+  white-space: nowrap;
+  font: 500 10px/14px var(--mono);
+}
+.quote-positions [data-direction="long"] { grid-row: 1; }
+.quote-positions [data-direction="short"] { grid-row: 2; }
+.quote-positions [data-tone="up"] { color: var(--up); }
+.quote-positions [data-tone="down"] { color: var(--down); }
+#watchlist [data-source="Binance"] .quote-positions::before {
+  grid-area: 1 / 1 / 3 / 2;
+  content: "OKX";
+  align-self: center;
+  margin-right: 3px;
+  font: 600 8px/10px var(--mono);
+}
+@media (max-width: 289px), (max-height: 151px) {
+  .quote-row:has(.quote-positions) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr) max-content 64px;
+    column-gap: 2px;
+  }
+}
+@container (max-width: 80px) {
+  #watchlist [data-source="Binance"] .quote-positions::before {
+    writing-mode: vertical-lr;
+    margin-right: 1px;
+  }
+  #watchlist [data-source="Binance"] .quote-positions [data-direction] { font-size: 9px; }
+}
+@container (max-width: 67px) {
+  .quote-positions [data-direction] { font-size: 9px; }
+}
+@container (max-width: 57px) {
+  .quote-positions [data-direction] { overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* 同一账户面板在凭据管理和三页数据之间切换。 */
+#account-dialog .detail-head { height: 43px; padding-inline: 15px 10px; }
+#account-heading { font-size: 14px; }
+#account-status { color: var(--muted); font-size: 11px; }
+#account-status[data-connected] { color: var(--down); }
+#account-manage, #account-back { font-size: 11px; min-height: 24px; background-color: var(--surface); }
+#account-manage:hover, #account-back:hover { background-color: var(--button-hover); }
+#account-error:not(:empty), #account-scope {
+  padding: 6px 15px;
+  background: var(--warning-surface);
+  font-size: 11px;
+}
+#account-scope { background: var(--footer); color: var(--muted); }
+#account-retry { align-self: center; margin: auto; }
+#account-settings { padding: 24px max(16px, 7%); }
+#account-settings h3 { font-size: 15px; }
+#account-settings #account-help { margin: 6px 0 16px; color: var(--muted); line-height: 1.65; }
+#account-form { display: grid; gap: 10px; }
+#account-form > label { display: grid; grid-template-columns: 86px 1fr; align-items: center; color: var(--muted); }
+#account-form input[type="password"], #account-site {
+  min-width: 0;
+  width: 100%;
+  height: 32px;
+  padding-inline: 9px;
+  border-radius: 4px;
+  background: var(--recessed);
+  color: var(--text);
+  border: 1px solid var(--edge);
+}
+#account-form input[type="password"]::-ms-reveal { display: none; }
+#account-form small { font-size: 10px; color: var(--muted); }
+.account-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.account-actions label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.account-actions input { margin: 0; accent-color: var(--blue); }
+.account-actions button { padding: 6px 15px; min-width: 108px; }
+#account-monitor { flex: none; }
+#account-monitor .detail-tabs { align-items: stretch; min-height: 37px; padding-inline: 14px; }
+#account-stream {
+  align-self: center;
+  margin-left: auto;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 11px;
+}
+#account-stream::before { background: currentColor; }
+#account-stream:empty::before { display: none; }
+#account-stream[data-state="live"] { color: var(--down); }
+#account-stream:is([data-state="fallback"], [data-state="stale"]) { color: var(--amber); }
+#account-fresh { align-self: center; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+#account-fresh[data-stale] { color: var(--amber); }
+#account-refresh { font-size: 11px; color: var(--link); }
+#account-data { padding: 10px 12px 14px; }
+#account-notice { color: var(--muted); text-align: center; }
+#account-notice:empty { display: none; }
+#account-data:has(#account-list:empty) #account-notice { margin-top: 20%; }
+#account-list { display: grid; gap: 7px; overflow-wrap: anywhere; }
+#account-list details { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; }
+#account-list details[open] { border-color: var(--edge); }
+#account-list summary {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 10px;
+  gap: 4px 10px;
+  padding: 9px 10px;
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+#account-list summary::-webkit-details-marker { display: none; }
+#account-list summary::after { content: '›'; grid-area: 1 / 3 / 3 / 4; text-align: center; color: var(--muted); font-size: 16px; }
+#account-list details[open] summary::after { transform: rotate(90deg); }
+#account-list summary:hover { background: var(--button-hover); }
+#account-list summary strong { display: flex; align-items: center; gap: 7px; min-width: 0; font: 600 13px var(--mono); }
+#account-list summary b { font-size: 12px; font-weight: 600; text-align: right; }
+#account-list summary .account-upl { font: 600 14px var(--mono); }
+#account-list summary small { color: var(--muted); font-size: 11px; }
+#account-list summary small:last-child { text-align: right; }
+#account-list .account-side { flex: none; padding: 2px 5px; border-radius: 3px; font: 600 10px/1.4 "Microsoft YaHei UI", sans-serif; }
+.account-side[data-tone="up"] { background: var(--up-surface); }
+.account-side[data-tone="down"] { background: var(--down-surface); }
+#account-list dl {
+  margin: 0;
+  padding: 9px 11px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  background: var(--surface);
+  border-radius: 0 0 5px 5px;
+}
+#account-list dt { font-size: 10px; color: var(--muted); }
+#account-list dd { margin: 2px 0 0; font: 500 12px/1.5 var(--mono); }
+#account-list .account-plans { grid-column: 1 / -1; }
+#account-list .account-plans dd { font-family: inherit; }
+@media (max-width: 440px) {
+  #account-monitor .detail-tabs { flex-wrap: wrap; gap: 0 8px; }
+  #account-dialog .detail-head { gap: 6px; }
+  #account-list dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #account-list summary { grid-template-columns: minmax(0, 1fr) 10px; }
+  #account-list summary::after { grid-area: 1 / 2 / 5 / 3; }
+  #account-list summary b, #account-list summary small:last-child { text-align: left; }
+}

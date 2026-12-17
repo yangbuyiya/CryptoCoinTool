@@ -138,6 +138,9 @@ pub fn restore_window(app: &AppHandle) {
             .show()
             .and_then(|_| window.unminimize())
             .and_then(|_| window.set_focus());
+        if result.is_ok() {
+            crate::account::visibility(&window, false);
+        }
         if let Err(error) = result {
             eprintln!("无法恢复行情窗口：{error}");
         }

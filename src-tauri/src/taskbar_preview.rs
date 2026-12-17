@@ -129,8 +129,8 @@ use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::{
         Dwm::{
-            DwmInvalidateIconicBitmaps, DwmSetIconicThumbnail, DwmSetWindowAttribute,
-            DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
+            DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail,
+            DwmSetWindowAttribute, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_HAS_ICONIC_BITMAP,
         },
         Gdi::{
             CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
@@ -143,7 +143,8 @@ use windows_sys::Win32::{
         HiDpi::GetDpiForWindow,
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            SIZE_MINIMIZED, WM_DWMSENDICONICTHUMBNAIL, WM_NCDESTROY, WM_SETTEXT, WM_SIZE,
+            SIZE_MINIMIZED, WM_DWMSENDICONICLIVEPREVIEWBITMAP, WM_DWMSENDICONICTHUMBNAIL,
+            WM_NCDESTROY, WM_SETTEXT, WM_SIZE,
         },
     },
 };
@@ -154,6 +155,21 @@ const TEXT_FLAGS: u32 = DT_NOPREFIX | DT_SINGLELINE;
 // Only the main window installs this callback, on its owning UI thread.
 thread_local! {
     static ICONIC: Cell<bool> = const { Cell::new(false) };
+    static PROTECTED: Cell<bool> = const { Cell::new(false) };
+}
+
+// The subclass and this callback both run on the HWND's owning thread.
+pub fn protect(window: &tauri::WebviewWindow, enabled: bool) {
+    let target = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        let Ok(hwnd) = target.hwnd() else { return };
+        PROTECTED.set(enabled);
+        let iconic = enabled || target.is_minimized().unwrap_or(true);
+        ICONIC.set(set_iconic(hwnd.0, iconic) && iconic);
+        unsafe {
+            let _ = DwmInvalidateIconicBitmaps(hwnd.0);
+        }
+    });
 }
 
 pub fn install(window: &tauri::WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
@@ -216,8 +232,25 @@ unsafe extern "system" fn window_message(
             });
             return 0;
         }
+        if msg == WM_DWMSENDICONICLIVEPREVIEWBITMAP && PROTECTED.get() {
+            let data = Preview {
+                neutral: true,
+                ..Default::default()
+            };
+            if let Some(bitmap) = render(&data, [280, 140], GetDpiForWindow(hwnd)) {
+                let _ = DwmSetIconicLivePreviewBitmap(hwnd, bitmap.0, ptr::null(), 0);
+            }
+            return 0;
+        }
         if msg == WM_DWMSENDICONICTHUMBNAIL && ICONIC.get() {
-            let data = PREVIEW.lock().unwrap().clone();
+            let data = if PROTECTED.get() {
+                Preview {
+                    neutral: true,
+                    ..Default::default()
+                }
+            } else {
+                PREVIEW.lock().unwrap().clone()
+            };
             if let Some(bitmap) = render(&data, thumbnail_bounds(lparam), GetDpiForWindow(hwnd)) {
                 if DwmSetIconicThumbnail(hwnd, bitmap.0, 0) >= 0 {
                     #[cfg(debug_assertions)]
@@ -232,6 +265,9 @@ unsafe extern "system" fn window_message(
                     }
                     return 0;
                 }
+            }
+            if PROTECTED.get() {
+                return 0;
             }
             // Let the system provide its normal thumbnail if this request cannot be rendered.
             ICONIC.set(false);
@@ -248,9 +284,10 @@ unsafe extern "system" fn window_message(
         match msg {
             WM_SIZE => {
                 let minimized = wparam == SIZE_MINIMIZED as usize;
-                if minimized != ICONIC.get() {
-                    let enabled = set_iconic(hwnd, minimized);
-                    ICONIC.set(minimized && enabled);
+                let iconic = minimized || PROTECTED.get();
+                if iconic != ICONIC.get() {
+                    let enabled = set_iconic(hwnd, iconic);
+                    ICONIC.set(iconic && enabled);
                     if minimized {
                         refresh_toolbar(
                             hwnd,

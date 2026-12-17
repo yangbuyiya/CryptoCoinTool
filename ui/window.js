@@ -6,6 +6,15 @@
   const freeResize = document.querySelector('#free-resize');
   const opacityValue = document.querySelector('#opacity-value');
   const showChange = document.querySelector('#show-change');
+  const showSummary = document.querySelector('#show-position-summary');
+  const summaryError = document.querySelector('#summary-save-error');
+  const screenshotProtection = document.querySelector('#screenshot-protection');
+  const screenshotError = document.querySelector('#screenshot-save-error');
+  const displayKeys = new Map([
+    [showChange, 'showChange'],
+    [showSummary, 'showPositionSummary'],
+    [screenshotProtection, 'screenshotProtection'],
+  ]);
   const source = document.querySelector('#market-source');
   const settingsDialog = document.querySelector('#settings-dialog');
   const error = document.querySelector('#window-error');
@@ -84,26 +93,54 @@
   }
 
   let displayCommitted;
+  const changing = new Map();
+  let suppressSummary = false;
   function renderDisplay(prefs) {
     displayCommitted = prefs;
-    showChange.checked = prefs.showChange;
+    if (!changing.has('showChange')) showChange.checked = prefs.showChange;
     document.body.dataset.showChange = String(prefs.showChange);
+    screenshotProtection.disabled = false;
+    if (!changing.has('screenshotProtection')) screenshotProtection.checked = Boolean(prefs.screenshotProtection);
+    const allowed = Boolean(prefs.showPositionSummary) && !suppressSummary;
+    showSummary.disabled = false;
+    if (!changing.has('showPositionSummary')) showSummary.checked = allowed;
+    const visible = String(allowed && !stealthMode());
+    if (document.body.dataset.showPositionSummary !== visible) {
+      document.body.dataset.showPositionSummary = visible;
+      window.dispatchEvent(new Event('tick-summary-change'));
+    }
     freeResize.disabled = stealthMode();
     for (const button of settingsDialog.querySelectorAll('[data-width]')) button.disabled = stealthMode();
   }
 
-  function saveDisplay() {
-    const requested = {
-      showChange: showChange.checked,
-      presentation: document.documentElement.dataset.presentation ?? 'default',
-    };
+  function saveDisplay({ target }) {
+    const summary = target === showSummary;
+    const key = displayKeys.get(target);
+    const prefs = { [key]: target.checked };
+    changing.set(key, prefs);
+    // 禁用时先遮蔽，启用须等最后一次写入成功，避免旧响应短暂恢复私密信息。
+    if (summary) {
+      suppressSummary = true;
+      renderDisplay(displayCommitted);
+    }
     pending = pending.then(async () => {
       try {
-        renderDisplay(await invoke('set_display_prefs', { prefs: requested }));
-        error.textContent = '';
+        const saved = await invoke('set_display_prefs', { prefs });
+        displayCommitted = displayCommitted ? { ...displayCommitted, [key]: saved[key] } : saved;
+        if (summary && changing.get(key) === prefs) {
+          suppressSummary = false;
+          summaryError.textContent = '';
+        } else if (target === screenshotProtection) screenshotError.textContent = '';
+        else if (!summary) error.textContent = '';
       } catch (failure) {
+        if (summary) {
+          summaryError.textContent = '持仓显示偏好保存失败，本次已隐藏，重启后可能恢复原设置。';
+        } else if (target === screenshotProtection) {
+          screenshotError.textContent = '防截图保护保存失败，已恢复原设置。';
+        } else error.textContent = String(failure);
+      } finally {
+        if (changing.get(key) === prefs) changing.delete(key);
         if (displayCommitted) renderDisplay(displayCommitted);
-        error.textContent = String(failure);
       }
     });
   }
@@ -174,7 +211,7 @@
     save();
   });
   freeResize.addEventListener('change', save);
-  showChange.addEventListener('change', saveDisplay);
+  for (const input of displayKeys.keys()) input.addEventListener('change', saveDisplay);
 
   // —— 老板键录制（显示页）——
   const bossButton = document.querySelector('#boss-hotkey');
