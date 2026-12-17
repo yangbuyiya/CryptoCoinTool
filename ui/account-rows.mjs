@@ -4,6 +4,7 @@ import { signed, pnl, tone } from './account-controller.mjs';
 const names = new Map(Object.entries({
   long: '多头', short: '空头', net: '净持仓', cross: '全仓', isolated: '逐仓',
   buy: '买入', sell: '卖出', live: '未成交', partially_filled: '部分成交', pause: '已暂停',
+  openLong: '买入开多', closeLong: '卖出平多', openShort: '卖出开空', closeShort: '买入平空',
   market: '市价', limit: '限价', post_only: '只挂单', fok: '全部成交或取消', ioc: '立即成交并取消剩余',
   optimal_limit_ioc: '市价即时成交并取消剩余', mmp: '做市商保护', mmp_and_post_only: '做市商保护只挂单',
   conditional: '单向止盈止损', oco: '双向止盈止损', trigger: '计划委托', move_order_stop: '移动止盈止损',
@@ -74,9 +75,9 @@ function field(title, value) {
   return h('div', {}, h('dt', {}, title), h('dd', {}, value || '—'));
 }
 
-function instrument(row, side) {
-  const up = side === 'long' || side === 'buy';
-  return h('strong', {}, row.instId, h('span', { class: 'account-side', 'data-tone': up ? 'up' : 'down' }, label(side)));
+function orderInstrument(row) {
+  const action = names.get(row.action) || label(row.side);
+  return h('strong', {}, row.instId, h('span', { class: 'account-side', 'data-tone': row.side === 'buy' ? 'up' : 'down' }, action));
 }
 
 // 标记价变化时复用原节点，保持展开、滚动和键盘焦点。
@@ -113,7 +114,7 @@ function order(row, algo) {
   const date = row.cTime && new Date(Number(row.cTime));
   return h('details', {},
     h('summary', {},
-      instrument(row, row.side),
+      orderInstrument(row),
       h('b', {}, label(row.ordType), ' · ', state),
       h('small', {}, [label(row.posSide), size, row.reduceOnly && '只减仓'].filter(Boolean).join(' · ')),
       h('small', {}, algo ? '触发与执行条件' :

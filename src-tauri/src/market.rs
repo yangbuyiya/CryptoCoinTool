@@ -18,6 +18,8 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
+mod perpetual;
+
 const REST: &str = "https://data-api.binance.vision/api/v3";
 const STREAM: &str = "wss://data-stream.binance.vision/stream?streams=";
 const SNAPSHOT_INTERVAL: Duration = Duration::from_secs(5);
@@ -145,6 +147,8 @@ pub struct Market {
     binance: Feed,
     okx: Feed,
     quotes: Mutex<HashMap<String, Quote>>,
+    perpetuals: watch::Sender<Subscription>,
+    perpetual_quotes: Mutex<HashMap<String, Quote>>,
     sparks: Mutex<HashMap<String, Vec<f64>>>,
     demo: bool,
     #[cfg(debug_assertions)]
@@ -165,6 +169,8 @@ impl Market {
             binance: Feed::new(),
             okx: Feed::new(),
             quotes: Mutex::new(HashMap::new()),
+            perpetuals: watch::Sender::new(Subscription::default()),
+            perpetual_quotes: Mutex::new(HashMap::new()),
             sparks: Mutex::new(HashMap::new()),
             demo,
             #[cfg(debug_assertions)]
@@ -362,8 +368,12 @@ impl Market {
     }
 
     pub fn retry(&self) {
-        for feed in [&self.binance, &self.okx] {
-            feed.subscriptions.send_if_modified(|current| {
+        for subscriptions in [
+            &self.binance.subscriptions,
+            &self.okx.subscriptions,
+            &self.perpetuals,
+        ] {
+            subscriptions.send_if_modified(|current| {
                 if current.symbols.is_empty() {
                     return false;
                 }
@@ -378,6 +388,9 @@ impl Market {
     }
 
     pub fn quote(&self, symbol: &str) -> Option<Quote> {
+        if symbol.starts_with("okx:") {
+            return self.perpetual_quotes.lock().unwrap().get(symbol).cloned();
+        }
         self.quotes.lock().unwrap().get(symbol).cloned()
     }
 
@@ -413,17 +426,6 @@ impl Market {
         if !self.demo {
             return Err("行情模拟只在测试模式中可用".into());
         }
-        let mut quotes = self.quotes.lock().unwrap();
-        let feed = self.feed(Exchange::for_symbol(symbol));
-        if feed
-            .subscriptions
-            .borrow()
-            .symbols
-            .binary_search_by(|item| item.as_str().cmp(symbol))
-            .is_err()
-        {
-            return Err("请先将交易对加入自选".into());
-        }
         let now = now_ms();
         let time_ms = if stale {
             now.saturating_sub(MAX_QUOTE_AGE_MS + 1)
@@ -436,6 +438,25 @@ impl Market {
             change,
             time_ms,
         };
+        if symbol.starts_with("okx:") {
+            if okx::perpetual::parse_key(symbol).is_none() || price <= Decimal::ZERO {
+                return Err("无效的 OKX 永续模拟行情".into());
+            }
+            let mut quotes = self.perpetual_quotes.lock().unwrap();
+            let previous = quotes.insert(symbol.into(), quote.clone());
+            return Ok((quote, previous.is_some_and(|old| !old.fresh_at(now))));
+        }
+        let mut quotes = self.quotes.lock().unwrap();
+        let feed = self.feed(Exchange::for_symbol(symbol));
+        if feed
+            .subscriptions
+            .borrow()
+            .symbols
+            .binary_search_by(|item| item.as_str().cmp(symbol))
+            .is_err()
+        {
+            return Err("请先将交易对加入自选".into());
+        }
         let previous = quotes.insert(symbol.into(), quote.clone());
         self.record_spark(symbol, price);
         *feed.connection.lock().unwrap() = if stale {
@@ -448,10 +469,20 @@ impl Market {
 
     fn accept(&self, revision: u64, quote: Quote) -> Option<bool> {
         let mut quotes = self.quotes.lock().unwrap();
-        let subscribed = self
-            .feed(Exchange::for_symbol(&quote.symbol))
-            .subscriptions
-            .borrow();
+        let feed = self.feed(Exchange::for_symbol(&quote.symbol));
+        let recovered =
+            Self::accept_subscribed(&mut quotes, &feed.subscriptions, revision, &quote)?;
+        self.record_spark(&quote.symbol, quote.price);
+        Some(recovered)
+    }
+
+    fn accept_subscribed(
+        quotes: &mut HashMap<String, Quote>,
+        subscriptions: &watch::Sender<Subscription>,
+        revision: u64,
+        quote: &Quote,
+    ) -> Option<bool> {
+        let subscribed = subscriptions.borrow();
         let now = now_ms();
         if revision != subscribed.revision
             || subscribed.symbols.binary_search(&quote.symbol).is_err()
@@ -466,7 +497,6 @@ impl Market {
             return None;
         }
         let previous = quotes.insert(quote.symbol.clone(), quote.clone());
-        self.record_spark(&quote.symbol, quote.price);
         Some(previous.is_some_and(|old| !old.fresh_at(now)))
     }
 
@@ -476,7 +506,8 @@ impl Market {
         }
         tokio::join!(
             self.run_feed(Exchange::Binance, STREAM, &on_quote),
-            self.run_feed(Exchange::Okx, okx::PUBLIC_WS, &on_quote)
+            self.run_feed(Exchange::Okx, okx::PUBLIC_WS, &on_quote),
+            self.run_perpetuals(&on_quote)
         );
     }
 

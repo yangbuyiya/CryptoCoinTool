@@ -245,9 +245,10 @@ fn ordinary_partial_fill_preserves_side_and_all_attached_plans() {
     assert_eq!(row["side"], "sell");
     assert_eq!(row["posSide"], "net");
     assert_eq!(row["reduceOnly"], true);
+    assert_eq!(row["action"], "closeLong");
     let plans = row["plans"].as_array().unwrap();
     assert_eq!(plans.len(), 4);
-    assert!(plans[0].as_str().unwrap().contains("2 张"));
+    assert_eq!(plans[0], "止盈 2 张 · 最新价 90000 · 市价");
     assert!(plans[1].as_str().unwrap().contains("5%"));
     assert!(plans[2].as_str().unwrap().contains("-1.2%"));
     assert!(plans[3].as_str().unwrap().contains("价距 25"));
@@ -258,6 +259,135 @@ fn algo(id: u64, kind: &str) -> Value {
         "algoId":id.to_string(),"instType":"SWAP","instId":"BTC-USDT-SWAP",
         "side":"sell","posSide":"long","state":"live","sz":"1","ordType":kind
     })
+}
+
+#[test]
+fn attached_and_standalone_stops_follow_the_same_position_despite_opposite_sides() {
+    for (position, open, close, open_action, close_action, tp, sl, expected) in [
+        (
+            "long",
+            "buy",
+            "sell",
+            "openLong",
+            "closeLong",
+            "120",
+            "80",
+            json!([
+                "多仓止盈 · 指数价 ≥ 120 · 市价",
+                "多仓止损 · 标记价 ≤ 80 · 市价"
+            ]),
+        ),
+        (
+            "short",
+            "sell",
+            "buy",
+            "openShort",
+            "closeShort",
+            "80",
+            "120",
+            json!([
+                "空仓止盈 · 指数价 ≤ 80 · 市价",
+                "空仓止损 · 标记价 ≥ 120 · 市价"
+            ]),
+        ),
+    ] {
+        let stops = json!({
+            "tpTriggerPx":tp, "tpTriggerPxType":"index", "tpOrdPx":"-1",
+            "slTriggerPx":sl, "slTriggerPxType":"mark", "slOrdPx":"-1"
+        });
+        let mut order = ordinary(1);
+        order["side"] = json!(open);
+        order["posSide"] = json!(position);
+        order["reduceOnly"] = json!(false);
+        order["attachAlgoOrds"] = json!([stops]);
+        let (_, row) = data::order(&order, "SWAP", None).unwrap();
+        assert_eq!(row["action"], open_action);
+        assert_eq!(row["plans"], expected);
+
+        order["attachAlgoOrds"] = json!([]);
+        order
+            .as_object_mut()
+            .unwrap()
+            .extend(stops.as_object().unwrap().clone());
+        assert_eq!(
+            data::order(&order, "SWAP", None).unwrap().1["plans"],
+            expected
+        );
+
+        let mut oco = algo(2, "oco");
+        oco["side"] = json!(close);
+        oco["posSide"] = json!(position);
+        oco.as_object_mut()
+            .unwrap()
+            .extend(stops.as_object().unwrap().clone());
+        let (_, row) = data::order(&oco, "SWAP", Some("conditional,oco")).unwrap();
+        assert_eq!(row["action"], close_action);
+        assert_eq!(row["plans"], expected);
+    }
+}
+
+#[test]
+fn net_stops_need_explicit_closing_intent() {
+    let mut item = algo(1, "conditional");
+    item["posSide"] = json!("net");
+    item["slTriggerPx"] = json!("90");
+    item["slTriggerPxType"] = json!("last");
+    item["slOrdPx"] = json!("-1");
+    let parse = |item: &Value| data::order(item, "SWAP", Some("conditional")).unwrap().1;
+    for side in ["sell", "buy"] {
+        item["side"] = json!(side);
+        for reduce in [Value::Null, json!(false), json!("false")] {
+            item["reduceOnly"] = reduce;
+            let row = parse(&item);
+            assert!(row.get("action").is_none());
+            assert_eq!(row["side"], side);
+            assert_eq!(row["plans"][0], "止损 · 最新价 90 · 市价");
+        }
+    }
+    item["side"] = json!("buy");
+    item["reduceOnly"] = json!(true);
+    let row = parse(&item);
+    assert_eq!(row["action"], "closeShort");
+    assert_eq!(row["plans"][0], "空仓止损 · 最新价 ≥ 90 · 市价");
+
+    item["side"] = json!("sell");
+    item["reduceOnly"] = Value::Null;
+    item["closeFraction"] = json!("1");
+    let row = parse(&item);
+    assert_eq!(row["action"], "closeLong");
+    assert_eq!(row["plans"][0], "多仓止损 · 最新价 ≤ 90 · 市价");
+}
+
+#[test]
+fn opening_triggers_and_ratios_do_not_inherit_exit_comparisons() {
+    let mut item = algo(1, "trigger");
+    item["posSide"] = json!("short");
+    item["triggerPx"] = json!("100");
+    item["triggerPxType"] = json!("index");
+    item["ordPx"] = json!("-1");
+    item["attachAlgoOrds"] = json!([{
+        "tpTriggerPx":"90", "tpTriggerPxType":"last", "tpOrdPx":"-1",
+        "slTriggerRatio":"0.1", "slTriggerPxType":"mark", "slOrdPx":"-1"
+    }]);
+    let (_, row) = data::order(&item, "SWAP", Some("trigger")).unwrap();
+    assert_eq!(row["action"], "openShort");
+    assert_eq!(
+        row["plans"],
+        json!([
+            "计划委托 · 指数价 100 · 市价",
+            "附带 · 空仓止盈 · 最新价 ≤ 90 · 市价",
+            "附带 · 空仓止损 · 标记价 · 触发比例 10% · 市价"
+        ])
+    );
+
+    let mut item = algo(2, "conditional");
+    item["posSide"] = json!("short");
+    item["slTriggerPx"] = json!("95");
+    item["slTriggerPxType"] = json!("last");
+    item["slOrdPx"] = json!("-1");
+    let (_, row) = data::order(&item, "SWAP", Some("conditional")).unwrap();
+    assert_eq!(row["action"], "openShort");
+    assert_eq!(row["plans"][0], "止损 · 最新价 95 · 市价");
 }
 
 #[tokio::test]
@@ -303,7 +433,10 @@ async fn six_strategy_groups_return_one_row_per_strategy() {
     assert_eq!(rows[0]["closeAll"], true);
     assert_eq!(
         rows[0]["plans"],
-        json!(["止盈 · 最新价 120 · 市价", "止损 · 标记价 80 · 市价"])
+        json!([
+            "多仓止盈 · 最新价 ≥ 120 · 市价",
+            "多仓止损 · 标记价 ≤ 80 · 市价"
+        ])
     );
     assert_eq!(rows[1]["plans"][0], "计划委托 · 指数价 99 · 委托价 102");
     assert_eq!(rows[1]["state"], "pause");

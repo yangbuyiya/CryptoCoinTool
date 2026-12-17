@@ -1,4 +1,5 @@
 import {placePriceTags} from './chart-levels.mjs';
+import {ruleLabel} from './alert-conditions.mjs';
 
 const number=raw=>raw.replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
 const sign=rule=>rule.comparison==='atOrBelow'?'≤':'≥';
@@ -6,7 +7,7 @@ const source=rule=>rule.origin?.interval??'手动';
 export function groupRules(symbol,rules){
   const map=new Map();
   for(const rule of rules){
-    if(rule.status!=='enabled' || rule.pair.symbol!==symbol)continue;
+    if(rule.status!=='enabled' || rule.pair.symbol!==symbol || (rule.source??'spot')!=='spot')continue;
     const key=number(String(rule.target));
     if(!map.has(key))map.set(key,{key,price:Number(key),rules:[]});
     map.get(key).rules.push(rule);
@@ -34,8 +35,7 @@ export function alertLabels(root,edit){
         }else{
           const prompt=new Option(title,'');prompt.disabled=true;node.append(prompt);
           for(const r of g.rules){
-            const kind={buy:'买入',stopLoss:'止损',takeProfit:'止盈'}[r.kind];
-            node.append(new Option('#'+r.id+' · '+source(r)+' '+kind+' '+sign(r)+' '+g.key,r.id));
+            node.append(new Option('#'+r.id+' · '+source(r)+' '+ruleLabel(r)+' '+sign(r)+' '+g.key,r.id));
           }
           node.selectedIndex=0;
           node.onchange=()=>{const id=Number(node.value);node.selectedIndex=0;edit(id);};

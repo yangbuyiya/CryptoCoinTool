@@ -4,7 +4,10 @@ use crypto_coin_tool::{
     alerts,
     market::{self, Market, Quote},
     quotes::{self, Row},
-    store::{Comparison, Exchange, Origin, Pair, Presentation, Rule, RuleKind, Store, Trigger},
+    store::{
+        AlertSource, Comparison, Exchange, Origin, Pair, Presentation, Rule, RuleKind, RuleStatus,
+        Side, Store, Trigger,
+    },
     watchlist::{self, WatchlistEdit},
 };
 use rust_decimal::Decimal;
@@ -37,7 +40,7 @@ fn list_rules(store: tauri::State<'_, Mutex<Store>>, symbol: String) -> Vec<Rule
 }
 
 #[tauri::command]
-fn edit_rule(
+async fn edit_rule(
     app: tauri::AppHandle,
     store: tauri::State<'_, Mutex<Store>>,
     market: tauri::State<'_, Arc<Market>>,
@@ -45,13 +48,29 @@ fn edit_rule(
     edit: alerts::Edit,
     confirmation: Option<u64>,
 ) -> Result<alerts::Submission, String> {
-    let (outcome, triggered) = submissions.lock().unwrap().submit(
-        &mut store.lock().unwrap(),
-        edit,
-        confirmation,
-        |symbol| market.quote(symbol),
-        market::now_ms(),
-    )?;
+    let key = alerts::pending_price_key(store.lock().unwrap().config(), &edit)?;
+    let snapshot = match key {
+        Some(key) => Some(market.perpetual_snapshot(&key).await?),
+        None => None,
+    };
+    let (outcome, triggered) = {
+        let mut store = store.lock().unwrap();
+        let result = submissions.lock().unwrap().submit(
+            &mut store,
+            edit,
+            confirmation,
+            |key| {
+                snapshot
+                    .filter(|q| q.symbol == key)
+                    .into_iter()
+                    .chain(market.quote(key))
+                    .max_by_key(|q| q.time_ms)
+            },
+            market::now_ms(),
+        )?;
+        market.set_perpetuals(alerts::perpetual_keys(store.config()));
+        result
+    };
     deliver_alerts(&app, &triggered);
     Ok(outcome)
 }
@@ -70,20 +89,71 @@ fn alert_history(store: tauri::State<'_, Mutex<Store>>) -> Vec<Trigger> {
 }
 
 #[tauri::command]
-fn preview_rule(
+async fn preview_rule(
     market: tauri::State<'_, Arc<Market>>,
+    store: tauri::State<'_, Mutex<Store>>,
     symbol: String,
     kind: RuleKind,
     target: String,
     comparison: Option<Comparison>,
     origin: Option<Origin>,
-) -> Result<bool, String> {
-    let target = alerts::parse_target(&target)?;
-    let comparison = alerts::direction(kind, comparison, origin)?;
-    Ok(market
-        .quote(&symbol)
-        .as_ref()
-        .is_some_and(|quote| alerts::matches(comparison, target, quote, market::now_ms())))
+    source: Option<AlertSource>,
+    side: Option<Side>,
+) -> Result<serde_json::Value, String> {
+    let source = source.unwrap_or_default();
+    let comparison = alerts::validate_direction(kind, comparison, origin, source, side)?;
+    let target = (!target.trim().is_empty())
+        .then(|| alerts::parse_target(&target))
+        .transpose()?;
+    let key = store
+        .lock()
+        .unwrap()
+        .config()
+        .watchlist
+        .iter()
+        .find(|pair| pair.symbol == symbol)
+        .map(|pair| source.key(pair))
+        .ok_or("请先将交易对加入自选")?;
+    let quote = if source.is_spot() {
+        market.quote(&key).filter(|q| q.fresh_at(market::now_ms()))
+    } else {
+        Some(market.perpetual_snapshot(&key).await?)
+    };
+    let met = quote.as_ref().zip(target).is_some_and(|(q, target)| {
+        alerts::matches(comparison, target, q, market::now_ms())
+    });
+    Ok(serde_json::json!({
+        "price": quote.map(|q| quotes::format_price(q.price)),
+        "met": met,
+    }))
+}
+
+#[tauri::command]
+fn alert_prices(
+    market: tauri::State<'_, Arc<Market>>,
+    store: tauri::State<'_, Mutex<Store>>,
+    symbol: String,
+) -> serde_json::Value {
+    let store = store.lock().unwrap();
+    let now = market::now_ms();
+    let price = |source| {
+        store
+            .config()
+            .rules
+            .iter()
+            .find(|rule| {
+                rule.pair.symbol == symbol
+                    && rule.source == source
+                    && rule.status == RuleStatus::Enabled
+            })
+            .and_then(|rule| market.quote(&rule.quote_key()))
+            .filter(|q| q.fresh_at(now))
+            .map(|q| quotes::format_price(q.price))
+    };
+    serde_json::json!({
+        "okxMark": price(AlertSource::OkxMark),
+        "okxLast": price(AlertSource::OkxLast),
+    })
 }
 
 #[tauri::command]
@@ -132,6 +202,7 @@ async fn edit_watchlist(
     let mut store = store.lock().unwrap();
     store.edit(|config| watchlist::apply(config, catalog, edit))?;
     market.set_pairs(&store.config().watchlist);
+    market.set_perpetuals(alerts::perpetual_keys(store.config()));
     quote_refresh.notify_one();
     Ok(store.config().watchlist.clone())
 }
@@ -268,21 +339,19 @@ fn handle_quote(
         if market.quote(&quote.symbol).as_ref() != Some(quote) {
             return Ok(());
         }
+        let now = market::now_ms();
         if !store.config().rules.iter().any(|rule| {
-            rule.pair.symbol == quote.symbol
-                && rule.status == crypto_coin_tool::store::RuleStatus::Enabled
+            rule.status == RuleStatus::Enabled
+                && rule.watches(&quote.symbol)
+                && alerts::matches(rule.comparison, rule.target, quote, now)
         }) {
             return Ok(());
         }
-        store.edit(|config| {
-            Ok(alerts::record_matches(
-                config,
-                quote,
-                market::now_ms(),
-                recovered,
-                None,
-            ))
-        })?
+        let records = store.edit(|config| {
+            Ok(alerts::record_matches(config, quote, now, recovered, None))
+        })?;
+        market.set_perpetuals(alerts::perpetual_keys(store.config()));
+        records
     };
     deliver_alerts(app, &triggered);
     Ok(())
@@ -462,6 +531,7 @@ fn main() {
             let market = Arc::new(Market::new(demo)?);
             app.manage(account::Account::new(account_dir));
             market.set_pairs(&store.config().watchlist);
+            market.set_perpetuals(alerts::perpetual_keys(store.config()));
             app.manage(market.clone());
             app.manage(Mutex::new(store));
             app.manage(Mutex::new(alerts::Submissions::default()));
@@ -530,6 +600,7 @@ fn main() {
             list_rules,
             edit_rule,
             preview_rule,
+            alert_prices,
             alert_history,
             updates::update_status,
             updates::check_updates,

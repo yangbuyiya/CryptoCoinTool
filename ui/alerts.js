@@ -1,4 +1,6 @@
-import { pairLabel, showSources } from './exchange.mjs';
+import { exchangeName, pairLabel, showSources } from './exchange.mjs';
+import { alertCondition, labels, ruleLabel, signOf, sourceLabel } from './alert-conditions.mjs';
+import { pricePoller } from './alert-prices.mjs';
 
 (() => {
   const { invoke } = window.__TAURI__.core;
@@ -6,24 +8,15 @@ import { pairLabel, showSources } from './exchange.mjs';
   const dialog = $('#rule-dialog'), editor = $('#editor-dialog'), form = $('#rule-form');
   const target = $('#rule-target'), warning = $('#rule-preview'), error = $('#rule-error');
   const list = $('#rules'), select = $('#rule-pair');
-  const labels = { buy: '买入价', takeProfit: '止盈价', stopLoss: '止损价' };
-  function ruleLabel(rule) {
-    if (!rule.origin) return labels[rule.kind];
-    const side = rule.origin.side === 'long' ? '做多' : '做空';
-    return side + ({stop:'止损', tp1:'第一止盈', tp2:'第二止盈'})[rule.origin.level];
-  }
-  const signOf = { atOrBelow: '≤', atOrAbove: '≥' };
-  const defaultComparison = { buy: 'atOrBelow', takeProfit: 'atOrAbove', stopLoss: 'atOrBelow' };
   const statuses = { enabled: '监测中', paused: '已暂停', triggered: '已触发' };
   const format = value => String(value).replace(/^(\d+)(.*)$/, (_, whole, fraction) => whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + fraction);
   const when = ms => new Date(ms).toLocaleString('sv-SE', { hour12: false }).slice(5,16);
-  function originText(origin){
+  function originText(origin, owner){
     if(!origin)return '';
     const stamp=new Date(origin.closedAtMs).toISOString().slice(0,16).replace('T',' ');
-    return origin.interval+' 方案 · 收盘 '+stamp+' UTC';
+    return origin.interval+' '+exchangeName(owner)+' 现货方案 · 收盘 '+stamp+' UTC';
   }
-  let pair, quote, editing, kind, confirmation, enabling, busy = false, revision = 0;
-  let drafting;
+  let pair, editing, condition, confirmation, enabling, busy = false, revision = 0;
   let withSources = false;
 
   let tab = 'rules', trendPage, chartPage;
@@ -64,6 +57,7 @@ import { pairLabel, showSources } from './exchange.mjs';
     $('#chart-pair').hidden = tab !== 'chart';
     window.tickViews.setPanel(dialog, tab === 'chart' ? 'chart' : 'rules');
     syncTrend();
+    syncPrices();
   }
   $('#rules-tab').onclick = () => selectTab('rules');
   $('#trend-tab').onclick = () => selectTab('trend');
@@ -78,18 +72,43 @@ import { pairLabel, showSources } from './exchange.mjs';
     return b;
   }
   function showQuote(rows) {
-    quote = rows.find(r => r.symbol === pair?.symbol);
+    const quote = rows.find(r => r.symbol === pair?.symbol);
     $('#rule-price').textContent = quote?.price ?? '—';
     const change = $('#rule-change');
     change.textContent = quote?.change?.replace('-', '−') ?? '待报价';
     change.dataset.tone = !quote?.change || quote.stale || parseFloat(quote.change) === 0 ? 'neutral' : quote.negative ? 'down' : 'up';
-    $('#rule-fresh').textContent = quote?.stale ? '非实时 · 保留最后有效价，行情过期暂停触发' : '仅用最新有效价判断，行情过期时暂停触发';
+    $('#rule-fresh').textContent = quote?.stale ? '现货报价已过期，现货提醒暂停触发' : '按各档指定的价格判断，报价过期时暂停触发';
   }
+  const listPrices = pricePoller(params => invoke('alert_prices', params), prices => {
+    for (const el of list.querySelectorAll('.rule-price')) {
+      const price = prices?.[el.dataset.source];
+      el.closest('.tier').querySelector('.tier-status').textContent = price ? statuses.enabled : '等待报价';
+      el.textContent = price ? price + ' USDT' : '等待有效报价';
+      el.toggleAttribute('data-waiting', !price);
+    }
+  }, 1500);
+  function syncListPrices() {
+    if (!document.hidden && tab === 'rules' && dialog.hasAttribute('data-active') && list.querySelector('.rule-price')) {
+      listPrices.start({symbol: pair.symbol});
+    } else listPrices.stop();
+  }
+  function syncPrices() {
+    syncListPrices();
+    if (!document.hidden && editor.hasAttribute('data-active') && !busy && !confirmation && !enabling) {
+      warning.hidden = true;
+      $('#editor-price').textContent = '读取中…';
+      preview.start(previewParams());
+    } else preview.stop();
+  }
+  window.addEventListener('tick-panel-change', syncPrices);
+  document.addEventListener('visibilitychange', syncPrices);
+  let rulesRevision = 0;
   async function refreshRules() {
     if (!pair) return;
+    const current = ++rulesRevision;
     const symbol = pair.symbol;
     const [rules, records] = await Promise.all([invoke('list_rules', {symbol}), invoke('alert_history')]);
-    if (symbol !== pair?.symbol) return;
+    if (symbol !== pair?.symbol || current !== rulesRevision) return;
     window.dispatchEvent(new Event('chart-rules-changed'));
     $('#rule-empty').hidden = rules.length > 0;
     list.replaceChildren();
@@ -99,6 +118,7 @@ import { pairLabel, showSources } from './exchange.mjs';
       const h = document.createElement('h3'); h.textContent = labels[ruleKind] + ' · ' + group.length + ' 档'; list.append(h);
       for (const rule of group) {
         const row = document.createElement('article'); row.className = 'tier'; row.dataset.status = rule.status; row.dataset.id = rule.id;
+        row.dataset.source = rule.source ?? 'spot';
         const title = document.createElement('span'); title.textContent = ruleLabel(rule);
         const value = document.createElement('strong'); value.textContent = signOf[rule.comparison] + ' ' + format(rule.target) + ' USDT';
         const tag = document.createElement('span'); tag.className = 'tier-status'; tag.textContent = statuses[rule.status];
@@ -107,101 +127,147 @@ import { pairLabel, showSources } from './exchange.mjs';
         actions.append(button(rule.status === 'enabled' ? '暂停' : '启用', () => commit({type:'setEnabled',id:rule.id,enabled:rule.status !== 'enabled'},rule)));
         actions.append(button('删除', () => commit({type:'delete',id:rule.id})));
         row.append(title,tag,value,actions);
+        const basis = document.createElement('small'); basis.className = 'rule-source';
+        basis.textContent = sourceLabel(rule.pair, row.dataset.source);
+        if (row.dataset.source !== 'spot' && rule.status === 'enabled') {
+          tag.textContent = '等待报价';
+          const price = document.createElement('span');
+          price.className = 'rule-price'; price.dataset.source = row.dataset.source;
+          price.textContent = '等待有效报价'; basis.append(price);
+        }
+        row.append(basis);
         if(rule.origin){
           const source=document.createElement('small');
-          source.className='rule-origin';source.textContent=originText(rule.origin);row.append(source);
+          source.className='rule-origin';source.textContent=originText(rule.origin, rule.pair);row.append(source);
         }
         const match = rule.status === 'triggered' && records.find(record => record.ruleId === rule.id);
         if (match) {
-          const note = document.createElement('small'); note.textContent = '触发价 ' + format(match.price) + ' · ' + when(match.timeMs); row.append(note);
+          const changed = (match.source ?? 'spot') !== row.dataset.source || ruleLabel(match) !== ruleLabel(rule)
+            || match.target !== rule.target;
+          const previous = changed ? sourceLabel(match.pair, match.source) + ' ' + ruleLabel(match)
+            + ' ' + signOf[match.comparison] + ' ' + format(match.target) + ' · ' : '';
+          const note = document.createElement('small');
+          note.textContent = previous + '触发价 ' + format(match.price) + ' · ' + when(match.timeMs);
+          row.append(note);
         }
         list.append(row);
       }
     }
+    syncListPrices();
   }
-  function comparison() {
-    return drafting?.comparison
-      ?? (editing && kind === editing.kind ? editing.comparison : defaultComparison[kind]);
+  function previewParams() {
+    return { symbol: pair.symbol, ...condition, target: cleanTarget() };
   }
-  function selectKind(value) {
-    kind = value;
-    for (const b of form.querySelectorAll('[data-kind]')) {
-      b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
-      b.disabled = enabling || Boolean(drafting || editing?.origin);
+  function setGroup(id, key, value, locked = false) {
+    for (const button of $(id).querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset[key] === value));
+      button.disabled = busy || enabling || locked;
     }
-    $('#editor-heading').textContent = (enabling ? '启用' : editing ? '编辑' : '新增')
-      + (drafting ? drafting.title : editing?.origin ? ruleLabel(editing) : labels[kind]) + '档位';
-    $('#editor-direction').textContent = '触发方向 ' + signOf[comparison()];
-    $('#editor-origin').textContent=originText(drafting?.origin??editing?.origin);
   }
-  function openEditor(rule, enable = false) {
-    drafting = undefined;
+  function updateEditor() {
+    const rule = condition, buy = rule.kind === 'buy', spot = rule.source === 'spot';
+    setGroup('#rule-kind', 'kind', rule.kind, Boolean(rule.origin));
+    setGroup('#rule-market', 'market', spot ? 'spot' : 'perpetual', buy);
+    setGroup('#rule-side', 'side', rule.side, Boolean(rule.origin));
+    setGroup('#rule-basis', 'source', rule.source);
+    $('#buy-hint').hidden = !buy;
+    $('#rule-side').parentElement.hidden = buy;
+    $('#rule-basis').parentElement.hidden = spot;
+    $('#editor-heading').textContent = (enabling ? '启用' : editing ? '编辑' : '新增') + ruleLabel(rule) + '档位';
+    $('#editor-pair').textContent = pairLabel(pair, false);
+    $('#editor-direction').textContent = '触发方向 ' + signOf[rule.comparison];
+    $('#editor-origin').textContent = originText(rule.origin, pair);
+    $('#editor-source').textContent = sourceLabel(pair, rule.source);
+    target.readOnly = busy || enabling;
+    $('#submit-rule').disabled = busy;
+    $('#cancel-rule').disabled = busy;
+    editor.querySelector('[data-close]').disabled = busy;
+    $('#cancel-rule').textContent = confirmation && !enabling ? '返回修改' : '取消';
+    $('#submit-rule').textContent = busy ? '处理中…' : confirmation ? '仍然保存并触发' : enabling ? '重新启用' : '保存档位';
+    $('#submit-rule').classList.toggle('warn-action', Boolean(confirmation));
+  }
+  function openEditor(rule, enable = false, draft) {
     editing = rule; enabling = enable; confirmation = undefined; revision++;
+    condition = alertCondition(draft ?? rule);
     $('#editor-error').textContent = ''; warning.hidden = true;
-    $('#editor-pair').textContent = pairLabel(pair, withSources);
-    target.value = rule ? format(rule.target) : ''; target.readOnly = enable;
-    selectKind(rule?.kind || 'buy'); updateActions();
+    $('#editor-price').textContent = '读取中…';
+    target.value = draft?.target ?? (rule ? format(rule.target) : '');
+    updateEditor();
     window.tickViews.open(editor);
     if (!enable) target.focus();
-    if (!enable) preview();
   }
-  function openDraft(draft) {
-    if (!pair || draft.symbol !== pair.symbol) return;
-    drafting = draft; editing = undefined; enabling = false; confirmation = undefined; revision++;
-    $('#editor-error').textContent = ''; warning.hidden = true;
-    $('#editor-pair').textContent = pairLabel(pair, withSources);
-    target.value = draft.target; target.readOnly = false;
-    selectKind(draft.kind); updateActions();
-    window.tickViews.open(editor);
-    target.focus();
-    preview();
-  }
-  window.addEventListener('trend-set-alert', event => openDraft(event.detail));
+  window.addEventListener('trend-set-alert', ({ detail }) => {
+    if (pair && detail.symbol === pair.symbol) openEditor(undefined, false, detail);
+  });
   window.addEventListener('chart-edit-alert',async ({detail})=>{
     if(!wantsChart() || pair.symbol!==detail.symbol)return;
     const rules=await invoke('list_rules',{symbol:detail.symbol});
-    const rule=rules.find(r=>r.id===detail.id && r.status==='enabled');
+    const rule=rules.find(r=>r.id===detail.id && r.status==='enabled' && (r.source ?? 'spot') === 'spot');
     if(rule && wantsChart() && pair.symbol===detail.symbol)openEditor(rule);
     else await refreshRules();
   });
-  function updateActions() {
-    $('#cancel-rule').textContent = confirmation ? '返回修改' : '取消';
-    $('#submit-rule').textContent = confirmation ? '仍然保存并触发' : '保存档位';
-    $('#submit-rule').classList.toggle('warn-action', Boolean(confirmation));
-  }
   function cleanTarget() {
     const value = target.value.trim();
     return /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(value) ? value.replaceAll(',', '') : value;
   }
-  function explain(price) {
-    warning.hidden = false;
-    warning.querySelector('p').textContent = (price || quote?.price || '') + ' ' + signOf[comparison()] + ' ' + format(cleanTarget()) + '，保存或重新启用后该档会立即触发一次并写入记录。';
+  function showPrice(price) {
+    $('#editor-price').textContent = price ? format(price) + ' USDT' : '暂无有效报价';
   }
-  async function preview() {
-    const seq = ++revision;
-    if (confirmation || enabling) return;
+  function explain(price) {
+    const rule = condition;
+    showPrice(price);
+    warning.hidden = false;
+    warning.querySelector('strong').textContent = ruleLabel(rule) + '已满足触发条件';
+    warning.querySelector('p').textContent = sourceLabel(pair, rule.source) + ' ' + format(price)
+      + ' ' + signOf[rule.comparison] + ' ' + format(cleanTarget()) + ' USDT。'
+      + (enabling ? '启用' : '保存') + '后会立即触发一次并写入记录。';
+  }
+  const preview = pricePoller(params => invoke('preview_rule', params), result => {
+    if (result?.price && result.met && (!editing || editing.status === 'enabled')) explain(result.price);
+    else {
+      showPrice(result?.price);
+      warning.hidden = true;
+    }
+  }, 4000);
+  function changeCondition(delay = 0) {
+    confirmation = undefined;
     warning.hidden = true;
-    if (!cleanTarget() || (editing && editing.status !== 'enabled')) return;
-    try {
-      const met = await invoke('preview_rule', {symbol:pair.symbol, kind, target:cleanTarget(),
-        comparison: comparison(), origin: drafting?.origin ?? editing?.origin ?? null});
-      if (met && seq === revision && !confirmation) explain();
-    } catch { /* Invalid or incomplete input is checked on submit. */ }
+    $('#editor-error').textContent = '';
+    if (!delay) $('#editor-price').textContent = '读取中…';
+    updateEditor();
+    preview.start(previewParams(), delay);
   }
   async function commit(edit, rule) {
     if (busy) return;
     busy = true;
-    const out = editor.open ? $('#editor-error') : error; out.textContent = '';
+    const fromEditor = editor.open, selected = pair, current = revision;
+    const stillHere = () => pair === selected && dialog.open && current === revision && editor.open === fromEditor;
+    const out = fromEditor ? $('#editor-error') : error; out.textContent = '';
+    if (fromEditor) { preview.stop(); updateEditor(); }
     try {
-      const result = await invoke('edit_rule', {edit, confirmation:editor.open ? confirmation : null});
+      const result = await invoke('edit_rule', {edit, confirmation: fromEditor ? confirmation : null});
       if (result.status === 'confirm') {
-        if (!editor.open) openEditor(rule,true);
-        confirmation = result.token; revision++; explain(result.price); updateActions(); return;
+        if (!stillHere()) return;
+        if (!fromEditor) openEditor(rule, true);
+        confirmation = result.token;
+        explain(result.price);
+        return;
       }
-      if (editor.open) editor.close();
+      if (fromEditor && stillHere()) editor.close();
       await refreshRules();
-    } catch (failure) { out.textContent = String(failure); }
-    finally { busy = false; }
+    } catch (failure) {
+      if (stillHere()) {
+        out.textContent = String(failure);
+        if (fromEditor) {
+          confirmation = undefined;
+          warning.hidden = true;
+          showPrice(null);
+        }
+      }
+    } finally {
+      busy = false;
+      if (editor.open) { updateEditor(); syncPrices(); }
+    }
   }
   async function showPair(selected, next='rules') {
     if (selected.symbol !== pair?.symbol) {
@@ -210,6 +276,7 @@ import { pairLabel, showSources } from './exchange.mjs';
       showQuote([]);
     }
     pair = selected; error.textContent = '';
+    $('#rule-source').textContent = sourceLabel(pair);
     withSources = showSources([pair]);
     selectTab(next);
     if (next==='chart') syncChart();
@@ -236,17 +303,21 @@ import { pairLabel, showSources } from './exchange.mjs';
   });
   window.addEventListener('tick-quotes', event => { if (dialog.open) showQuote(event.detail); });
   $('#new-rule').addEventListener('click', () => openEditor());
-  for (const b of form.querySelectorAll('[data-kind]')) b.addEventListener('click', () => { confirmation = undefined; selectKind(b.dataset.kind); updateActions(); preview(); });
-  target.addEventListener('input', () => { confirmation = undefined; updateActions(); preview(); });
+  editor.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  for (const b of form.querySelectorAll('.segments button')) b.addEventListener('click', () => {
+    if (busy || enabling || b.getAttribute('aria-pressed') === 'true') return;
+    condition = alertCondition(condition, b.dataset);
+    changeCondition();
+  });
+  target.addEventListener('input', () => changeCondition(350));
   $('#cancel-rule').addEventListener('click', () => {
-    if (confirmation && !enabling) { confirmation = undefined; revision++; warning.hidden = true; updateActions(); target.focus(); }
+    if (confirmation && !enabling && !busy) { changeCondition(); target.focus(); }
     else editor.close();
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const edit = enabling ? {type:'setEnabled',id:editing.id,enabled:true} : editing
-      ? {type:'update',id:editing.id,kind,target:cleanTarget()} : {type:'add',symbol:pair.symbol,kind,target:cleanTarget(),
-        comparison: drafting?.comparison ?? null, origin: drafting?.origin ?? null};
+      ? {type:'update',id:editing.id,...condition,target:cleanTarget()} : {type:'add',...previewParams()};
     commit(edit, editing);
   });
   const historyDialog = $('#history-dialog'), history = $('#history'), historyEmpty = $('#history-empty'), historyError = $('#history-error');
@@ -257,7 +328,7 @@ import { pairLabel, showSources } from './exchange.mjs';
       const row = document.createElement('li');
       row.dataset.record = record.ruleId + '-' + record.timeMs;
       const label = document.createElement('strong');
-      label.textContent = pairLabel(record.pair) + ' · ' + ruleLabel(record) + ' ' + signOf[record.comparison] + ' ' + format(record.target);
+      label.textContent = pairLabel(record.pair, false) + ' · ' + ruleLabel(record) + ' ' + signOf[record.comparison] + ' ' + format(record.target);
       const time = document.createElement('time'); time.textContent = when(record.timeMs);
       time.dateTime = new Date(record.timeMs).toISOString();
       const detail = document.createElement('small');
@@ -265,10 +336,12 @@ import { pairLabel, showSources } from './exchange.mjs';
       if (record.delivery) detail.textContent += ' · ' + deliveryText[record.delivery];
       row.tabIndex = -1;
       if (container === history && row.dataset.record === activeRecord) row.setAttribute('aria-current','true');
-      row.append(label,time,detail);
+      const basis = document.createElement('small'); basis.className = 'rule-source';
+      basis.textContent = sourceLabel(record.pair, record.source);
+      row.append(label,time,basis,detail);
       if(record.origin){
         const source=document.createElement('small');
-        source.className='rule-origin';source.textContent=originText(record.origin);row.append(source);
+        source.className='rule-origin';source.textContent=originText(record.origin, record.pair);row.append(source);
       }
       return row;
     }));

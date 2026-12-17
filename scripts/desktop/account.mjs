@@ -22,7 +22,7 @@ const env = {
 const spot = { exchange: 'binance', base: 'BTC', quote: 'USDT', symbol: 'BTCUSDT' };
 const other = { ...spot, exchange: 'okx', symbol: 'BTC-USDT' };
 const samples = ['fake-key-71343', 'fake-secret-81553', 'fake-pass-73446'];
-const markers = [...samples, '12.31415', '90071992547410033', '68345.6', 'ETH-USD-270326'];
+const markers = [...samples, '12.31415', '90071992547410033', '68345.6', '3021.6', '62345.6', 'ETH-USD-270326'];
 function clean(value) {
   for (const marker of markers) assert.ok(!JSON.stringify(value).includes(marker), 'private value on public surface');
 }
@@ -60,10 +60,30 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   const hedged = () => wait(`document.querySelectorAll('${btc} [data-direction]').length===2`, '同币种双向持仓');
   const summary = () => wait("document.querySelector('#summary-open').innerText.includes('USDT')", '常驻持仓');
   const size = (w,h) => wait(`Math.abs(innerWidth-${w})<=1 && Math.abs(innerHeight-${h})<=1`, '小窗尺寸');
+  async function openSettings() {
+    await click('#open-settings');
+    // 等待原生窗口从紧凑模式扩到设置页尺寸，再按坐标点击菜单。
+    await size(320,290);
+    await wait("!!document.querySelector('#settings-dialog[data-active] #settings-home:not([hidden])')", '设置菜单');
+  }
   const closeSettings = () => click('#settings-dialog [data-close]');
   const form = () => wait("!!document.querySelector('#account-form:not([hidden])')", '未连接引导');
   const state = () => invoke('account_status');
   const close = () => click('#account-close');
+  // 按委托动作定位，防止将另一笔委托的止盈止损误当成本行条件。
+  async function checkPlans(action, expected, screenshot) {
+    const actions = await evaluate("[...document.querySelectorAll('#account-list .account-side')].map(node => node.innerText)");
+    assert.ok(actions.includes(action), `未找到${action}，现有委托为 ${actions.join('、')}`);
+    const row = `#account-list details:nth-child(${actions.indexOf(action) + 1})`;
+    await click(row + ' summary');
+    await evaluate(`document.querySelector('${row}').scrollIntoView({block:'nearest'})`);
+    const plans = await evaluate(`[...document.querySelectorAll('${row}[open] .account-plans dd')].map(node => node.innerText)`);
+    assert.deepEqual(plans, expected, action);
+    const details = await evaluate(`document.querySelector('${row}').innerText`);
+    if (screenshot) await shot(command, screenshot);
+    await click(row + ' summary');
+    return details;
+  }
   assert.equal(await demo('count'), 0);
   await evaluate(`(async () => {
     window.publicEvents = [];
@@ -88,7 +108,7 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   await demo('toggle');
   await wait("!document.querySelector('#account-dialog').open && !document.querySelector('#account-api-key').value", '快速老板键清空输入');
   await size(312,180);
-  await click('#open-settings');
+  await openSettings();
   await click('#menu-general');
   await click('#settings-account');
   await form();
@@ -112,19 +132,27 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   assert.match(await text('account-list'), /预估强平价/);
   await click('[data-account-page="orders"]');
   await wait("document.querySelector('#account-list').innerText.includes('部分成交')", '普通委托');
-  await click('#account-list summary');
-  assert.match(await text('account-list'), /6 张/);
-  assert.match(await text('account-list'), /61234.56/);
-  await shot(command, 'orders');
+  const ordinary = await checkPlans('买入开多', ['多仓止损 · 标记价 ≤ 61234.56 · 市价'], 'orders');
+  assert.match(ordinary, /剩余张数\s*6 张/);
   await live();
   await demo('fill');
   await wait("document.querySelector('#account-list').childElementCount===0 && document.querySelector('#account-notice').innerText.includes('暂无')", '成交后移除普通委托');
   await click('[data-account-page="algos"]');
   await wait("document.querySelector('#account-list').innerText.includes('双向止盈止损')", '策略委托');
-  await click('#account-list summary');
-  assert.match(await text('account-list'), /68345.6/);
-  assert.match(await text('account-list'), /市价/);
-  await shot(command, 'algo');
+  await checkPlans('卖出平多', [
+    '多仓止盈 · 最新价 ≥ 68345.6 · 市价',
+    '多仓止损 · 标记价 ≤ 63124.5 · 市价',
+  ], 'algo');
+  const net = await checkPlans('买入平空', [
+    '空仓止盈 · 指数价 ≤ 3021.6 · 委托价 3020',
+    '空仓止损 · 标记价 ≥ 3512.8 · 市价',
+  ]);
+  assert.match(net, /净持仓 · 7 张 · 只减仓/);
+  await checkPlans('卖出开空', [
+    '计划委托 · 指数价 64758.3 · 市价',
+    '附带 · 空仓止盈 · 最新价 ≤ 62345.6 · 市价',
+    '附带 · 空仓止损 · 标记价 ≥ 66891.3 · 市价',
+  ], 'algo-short');
   await live();
   await demo('dropWs');
   await wait("document.querySelector('#account-stream').dataset.state==='fallback'", '断流切换快照');
@@ -143,7 +171,7 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   await closeSettings();
   await size(312,180);
   assert.equal(await evaluate("document.querySelector('#account-summary').hidden"), true);
-  await click('#open-settings');
+  await openSettings();
   await click('#menu-display');
   assert.equal(await evaluate("document.querySelector('#screenshot-protection').checked"), false);
   await click('#show-position-summary');
@@ -192,7 +220,7 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   await hedged();
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${btc} [data-direction]')].map(el=>el.dataset.direction)`), ['long','short']);
   assert.ok(await evaluate(`document.querySelector('${btc}').title.includes('USDT') && !document.querySelector('[data-symbol="BTCUSDT"] .quote-positions')`));
-  await click('#open-settings');
+  await openSettings();
   await click('#menu-display');
   await checkCapture(pid, false, false);
   await click('#screenshot-protection');
@@ -205,7 +233,7 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   await hedged();
   await checkCapture(pid, false);
   await shot(command, 'home-312');
-  await click('#open-settings');
+  await openSettings();
   await click('#menu-general');
   await click('[data-width="280"]');
   await closeSettings();
@@ -271,7 +299,7 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   assert.equal(await invoke('market_source'), 'okx');
   assert.equal((await state()).connected, true);
   clean(await evaluate('JSON.stringify([localStorage,sessionStorage])'));
-  await click('#open-settings');
+  await openSettings();
   await click('#menu-display');
   await click('#screenshot-protection');
   await until(async () => (await invoke('display_prefs')).screenshotProtection, '重新启用防截图');
@@ -355,7 +383,7 @@ try {
   for (const file of await readdir(profile, {withFileTypes:true})) {
     if (file.isFile()) clean(await readFile(join(profile, file.name),'utf8'));
   }
-  console.log('OKX 持仓实时盈亏、首页多空、委托成交、断线恢复、快速隐藏、防截图开关、任务栏隐私与重启隔离通过');
+  console.log('OKX 持仓实时盈亏、首页多空、开平仓止盈止损、委托成交、断线恢复、快速隐藏、防截图开关、任务栏隐私与重启隔离通过');
 } finally {
   await rm(profile,{recursive:true,force:true,maxRetries:5});
 }

@@ -114,7 +114,7 @@ pub fn set_panel(
         Panel::Settings => [320.0, 290.0],
         Panel::Account => [540.0, 448.0],
         Panel::Rules | Panel::History => [420.0, 388.0],
-        Panel::Editor => [340.0, 300.0],
+        Panel::Editor => [340.0, 404.0],
     };
     let inner = current.size;
     let outer = window.outer_size()?;

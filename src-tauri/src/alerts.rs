@@ -1,6 +1,9 @@
 use crate::{
     market::Quote,
-    store::{Comparison, Config, Level, Origin, Rule, RuleKind, RuleStatus, Side, Store, Trigger},
+    store::{
+        AlertSource, Comparison, Config, Level, Origin, Rule, RuleKind, RuleStatus, Side, Store,
+        Trigger,
+    },
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -29,10 +32,7 @@ pub fn direction(
         Level::Stop => RuleKind::StopLoss,
         Level::Tp1 | Level::Tp2 => RuleKind::TakeProfit,
     };
-    let expected = match (origin.side, origin.level) {
-        (Side::Long, Level::Stop) | (Side::Short, Level::Tp1 | Level::Tp2) => Comparison::AtOrBelow,
-        _ => Comparison::AtOrAbove,
-    };
+    let expected = origin.side.comparison(kind);
     if kind != expected_kind
         || comparison.is_some_and(|value| value != expected)
         || !origin.interval.valid_close(origin.closed_at_ms)
@@ -40,6 +40,37 @@ pub fn direction(
         return Err("方案档位、收盘时间或比较方向不匹配".into());
     }
     Ok(expected)
+}
+
+pub fn validate_direction(
+    kind: RuleKind,
+    comparison: Option<Comparison>,
+    origin: Option<Origin>,
+    source: AlertSource,
+    side: Option<Side>,
+) -> Result<Comparison, String> {
+    if kind == RuleKind::Buy && (!source.is_spot() || side.is_some()) {
+        return Err("买入提醒仅适用于现货".into());
+    }
+    if let (Some(side), Some(origin)) = (side, origin) {
+        if side != origin.side {
+            return Err("方向与趋势方案不一致".into());
+        }
+    }
+    let side = side.or(origin.map(|o| o.side));
+    if !source.is_spot() && side.is_none() {
+        return Err("永续提醒需要选择做多或做空".into());
+    }
+    let comparison = if let Some(side) = side {
+        let expected = side.comparison(kind);
+        if comparison.is_some_and(|value| value != expected) {
+            return Err("止盈止损条件与多空方向不一致".into());
+        }
+        Some(expected)
+    } else {
+        comparison
+    };
+    direction(kind, comparison, origin)
 }
 
 pub fn matches(comparison: Comparison, target: Decimal, quote: &Quote, now: u64) -> bool {
@@ -56,6 +87,8 @@ pub enum Edit {
     Add {
         symbol: String,
         kind: RuleKind,
+        source: Option<AlertSource>,
+        side: Option<Side>,
         comparison: Option<Comparison>,
         origin: Option<Origin>,
         target: String,
@@ -63,6 +96,8 @@ pub enum Edit {
     Update {
         id: u64,
         kind: RuleKind,
+        source: Option<AlertSource>,
+        side: Option<Side>,
         comparison: Option<Comparison>,
         origin: Option<Origin>,
         target: String,
@@ -74,6 +109,30 @@ pub enum Edit {
     Delete {
         id: u64,
     },
+}
+
+pub fn perpetual_keys(config: &Config) -> Vec<String> {
+    config
+        .rules
+        .iter()
+        .filter(|r| {
+            r.status == RuleStatus::Enabled
+                && !r.source.is_spot()
+                && config.watchlist.contains(&r.pair)
+        })
+        .map(Rule::quote_key)
+        .collect()
+}
+
+// Determine the required quote before awaiting I/O. Submission validates again
+// against the current config so an intervening edit cannot use the wrong quote.
+pub fn pending_price_key(config: &Config, edit: &Edit) -> Result<Option<String>, String> {
+    let mut candidate = config.clone();
+    let id = apply(&mut candidate, edit.clone())?;
+    Ok(id
+        .and_then(|id| candidate.rules.iter().find(|r| r.id == id))
+        .filter(|r| r.status == RuleStatus::Enabled && !r.source.is_spot())
+        .map(Rule::quote_key))
 }
 
 #[derive(Default)]
@@ -121,12 +180,19 @@ impl Submissions {
         }
         let mut candidate = store.config().clone();
         let id = apply(&mut candidate, edit.clone())?;
-        let trigger_quote = id
+        let enabled = id
             .and_then(|id| candidate.rules.iter().find(|r| r.id == id))
-            .filter(|r| r.status == RuleStatus::Enabled)
-            .and_then(|r| {
-                quote(&r.pair.symbol).filter(|q| matches(r.comparison, r.target, q, now))
-            });
+            .filter(|r| r.status == RuleStatus::Enabled);
+        let trigger_quote = if let Some(rule) = enabled {
+            let key = rule.quote_key();
+            let current = quote(&key).filter(|q| q.symbol == key && q.fresh_at(now));
+            if current.is_none() && !rule.source.is_spot() {
+                return Err("暂无有效的 OKX 永续价格，请稍后重试".into());
+            }
+            current.filter(|q| matches(rule.comparison, rule.target, q, now))
+        } else {
+            None
+        };
         if let Some(q) = &trigger_quote {
             if confirmation.is_none() {
                 let token = match &self.pending {
@@ -168,6 +234,8 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
         Edit::Add {
             symbol,
             kind,
+            source,
+            side,
             comparison,
             origin,
             target,
@@ -179,13 +247,16 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
                 .ok_or("请先将交易对加入自选")?
                 .clone();
             let target = parse_target(&target)?;
-            let comparison = direction(kind, comparison, origin)?;
+            let source = source.unwrap_or_default();
+            let comparison = validate_direction(kind, comparison, origin, source, side)?;
             let id = config.next_rule_id;
             config.next_rule_id = id.checked_add(1).ok_or("提醒数量已达上限")?;
             config.rules.push(Rule {
                 id,
                 pair,
                 kind,
+                source,
+                side: side.or(origin.map(|o| o.side)),
                 comparison,
                 origin,
                 target,
@@ -196,6 +267,8 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
         Edit::Update {
             id,
             kind,
+            source,
+            side,
             comparison,
             origin,
             target,
@@ -203,17 +276,25 @@ pub fn apply(config: &mut Config, edit: Edit) -> Result<Option<u64>, String> {
             let rule = find_rule(config, id)?;
             let same_kind = rule.kind == kind;
             let origin = origin.or(if same_kind { rule.origin } else { None });
-            let comparison = direction(
-                kind,
-                comparison.or(if same_kind {
-                    Some(rule.comparison)
-                } else {
+            let source = source.unwrap_or(if kind == RuleKind::Buy {
+                AlertSource::Spot
+            } else {
+                rule.source
+            });
+            let side = side
+                .or(origin.map(|o| o.side))
+                .or(if kind == RuleKind::Buy {
                     None
-                }),
-                origin,
-            )?;
+                } else {
+                    rule.side
+                });
+            let comparison =
+                comparison.or((same_kind && side.is_none()).then_some(rule.comparison));
+            let comparison = validate_direction(kind, comparison, origin, source, side)?;
             let target = parse_target(&target)?;
             rule.kind = kind;
+            rule.source = source;
+            rule.side = side;
             rule.comparison = comparison;
             rule.origin = origin;
             rule.target = target;
@@ -256,17 +337,11 @@ pub fn record_matches(
     recovered: bool,
     only_rule: Option<u64>,
 ) -> Vec<Trigger> {
-    let Some(pair) = config
-        .watchlist
-        .iter()
-        .find(|pair| pair.symbol == quote.symbol)
-    else {
-        return Vec::new();
-    };
     let mut triggered = Vec::new();
     for rule in &mut config.rules {
-        if rule.pair != *pair
-            || rule.status != RuleStatus::Enabled
+        if rule.status != RuleStatus::Enabled
+            || !rule.watches(&quote.symbol)
+            || !config.watchlist.contains(&rule.pair)
             || only_rule.is_some_and(|id| id != rule.id)
             || !matches(rule.comparison, rule.target, quote, now)
         {
@@ -278,6 +353,8 @@ pub fn record_matches(
             pair: rule.pair.clone(),
             kind: rule.kind,
             comparison: rule.comparison,
+            source: rule.source,
+            side: rule.side,
             origin: rule.origin,
             target: rule.target,
             price: quote.price,
@@ -301,6 +378,9 @@ fn find_rule(config: &mut Config, id: u64) -> Result<&mut Rule, String> {
         .find(|rule| rule.id == id)
         .ok_or_else(|| "找不到该规则".into())
 }
+
+#[cfg(test)]
+mod perpetual_tests;
 
 #[cfg(test)]
 mod tests {
@@ -370,6 +450,8 @@ mod tests {
             symbol: "ETHUSDT".into(),
             kind: RuleKind::Buy,
             comparison: None,
+            source: None,
+            side: None,
             origin: None,
             target: "3100".into(),
         };
@@ -414,6 +496,8 @@ mod tests {
             symbol: "ETHUSDT".into(),
             kind: RuleKind::Buy,
             comparison: None,
+            source: None,
+            side: None,
             origin: None,
             target: "3200".into(),
         };
@@ -476,6 +560,8 @@ mod tests {
             id: 1,
             kind: RuleKind::Buy,
             comparison: None,
+            source: None,
+            side: None,
             origin: None,
             target: "3200".into(),
         };
@@ -508,6 +594,8 @@ mod tests {
                     symbol: "BTCUSDT".into(),
                     kind,
                     comparison: None,
+                    source: None,
+                    side: None,
                     origin: None,
                     target: price.into(),
                 },
@@ -520,6 +608,8 @@ mod tests {
                 id: 2,
                 kind: RuleKind::TakeProfit,
                 comparison: None,
+                source: None,
+                side: None,
                 origin: None,
                 target: "75000".into(),
             },
@@ -555,6 +645,8 @@ mod tests {
                             symbol: "BTCUSDT".into(),
                             kind: RuleKind::Buy,
                             comparison: None,
+                            source: None,
+                            side: None,
                             origin: None,
                             target: target.into(),
                         },
@@ -650,6 +742,8 @@ mod tests {
                     kind,
                     target: target.into(),
                     comparison: None,
+                    source: None,
+                    side: None,
                     origin: Some(make(Side::Short, level)),
                 },
             )
@@ -689,6 +783,8 @@ mod tests {
             symbol: "BTCUSDT".into(),
             kind: RuleKind::StopLoss,
             comparison: None,
+            source: None,
+            side: None,
             origin: Some(Origin {
                 side: Side::Long,
                 level: Level::Stop,
@@ -770,6 +866,8 @@ mod tests {
                     symbol: "BTCUSDT".into(),
                     kind,
                     comparison: None,
+                    source: None,
+                    side: None,
                     origin: Some(origin(level)),
                     target: target.into(),
                 },
@@ -799,6 +897,8 @@ mod tests {
                 id: 1,
                 kind: RuleKind::Buy,
                 comparison: None,
+                source: None,
+                side: None,
                 origin: None,
                 target: "50".into(),
             },
@@ -854,6 +954,8 @@ mod tests {
             kind: RuleKind::TakeProfit,
             target: "98".into(),
             comparison: None,
+            source: None,
+            side: None,
             origin: Some(Origin {
                 side,
                 level,

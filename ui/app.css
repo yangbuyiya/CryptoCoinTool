@@ -289,7 +289,7 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .detail-head h2 { font-size: 13px; }
 .text-button { border: 0; background: transparent; padding: 0 3px; color: var(--link); min-height: 20px; font-size: 10px; }
 .price-strip { padding: 5px 11px; background: var(--footer); color: var(--dim); font-size: 9px; }
-.price-strip > div { display: flex; align-items: center; gap: 22px; }
+.price-strip > div { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 12px; }
 .price-strip strong { color: var(--text); font: 600 15px var(--mono); }
 .price-strip .quote-notice { min-width: 66px; }
 .price-strip small, .panel-note { color: var(--dim); font-size: 9px; }
@@ -305,6 +305,9 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .tier[data-status="paused"] .tier-status { background: var(--paused-surface); color: var(--muted); }
 .tier[data-status="triggered"] .tier-status { background: var(--warning-surface); color: var(--amber); }
 .tier small { grid-column: 1/-1; color: var(--amber); font-size: 9px; }
+.tier .rule-source, .records .rule-source { font-size: 10px; color: var(--muted); }
+.tier .rule-price { margin-left: 8px; color: var(--text); font: 500 11px var(--mono); }
+.tier .rule-price[data-waiting] { color: var(--amber); }
 .tier-actions { display: flex; }
 #editor-origin:empty { display:none; }
 .tier .rule-origin, #editor-origin, #history .rule-origin { color:var(--muted); font:10px var(--mono); }
@@ -312,19 +315,26 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .outline-action { width: 100%; color: var(--link); border: 1px solid var(--blue); background: var(--link-surface); }
 .rules-links { display: flex; align-items: center; justify-content: space-between; margin: 5px 0; color: var(--dim); font-size: 9px; }
 .rules-links select { background: var(--raised); border: 1px solid var(--line); border-radius: 3px; }
-#rule-form { display: flex; flex-direction: column; padding: 13px 11px; gap: 5px; }
-.editor-columns { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 4px; }
-.editor-columns > div > span, #rule-form .editor-columns label { color: var(--dim); font-size: 9px; }
-.editor-columns strong { display: block; margin-top: 5px; color: var(--text); font: 500 12px var(--mono); }
-.editor-columns .segments { display: flex; margin-top: 3px; }
-.editor-columns .segments button { flex: 1; }
-.price-entry { display: flex; align-items: center; height: 32px; padding-right: 8px; background: var(--recessed); border: 1px solid var(--edge); border-radius: 4px; }
+#rule-form { display: flex; flex-direction: column; padding: 9px 11px; gap: 5px; }
+#rule-form:has(#buy-hint:not([hidden])) { gap: 12px; }
+#rule-form > * { flex-shrink: 0; }
+#editor-pair { font: 500 11px var(--mono); color: var(--muted); }
+.rule-option { display: grid; grid-template-columns: 62px 1fr; align-items: center; color: var(--muted); font-size: 11px; }
+.rule-option .segments button { flex: 1; padding: 2px; min-height: 21px; font-size: 11px; }
+.rule-option .segments button:disabled[aria-pressed=true] { opacity: 1; background: var(--selection); color: var(--text); }
+.editor-quote, .editor-target { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.editor-quote { background: var(--raised); border-radius: 4px; padding: 5px 8px; color: var(--muted); font-size: 10px; }
+#editor-price { color: var(--text); font: 500 12px var(--mono); overflow-wrap: anywhere; }
+#editor-direction { color: var(--muted); font-size: 11px; }
+.price-entry { display: flex; align-items: center; height: 30px; padding-right: 8px; background: var(--recessed); border: 1px solid var(--edge); border-radius: 4px; }
 .price-entry:focus-within { border-color: var(--blue); }
 #rule-form .price-entry input { width: 100%; min-width: 0; padding-inline: 8px; margin: 0; height: 100%; border: 0; outline: 0; background: transparent; font: 600 14px var(--mono); }
 .price-entry small { color: var(--dim); font: 9px var(--mono); }
 .warning-box { color: var(--amber); background: var(--warning-surface); padding: 8px 10px; border-radius: 4px; }
 .warning-box p { font-size: 10px; }
-#rule-form .warning-box p { margin: 3px 0 0; }
+#rule-form .warning-box { padding: 5px 8px; font-size: 11px; overflow-wrap: anywhere; }
+#rule-form .warning-box p { margin: 2px 0 0; }
+#rule-form .editor-actions { margin: auto 0 0; padding: 0; }
 .editor-actions { display: flex; gap: 10px; margin: auto 0 8px; padding-top: 8px; }
 .editor-actions button { flex: 1; min-height: 30px; }
 .warn-action, .warn-action:hover { color: #16191f !important; background: #ff9800 !important; border-color: #ff9800 !important; }
@@ -361,7 +371,6 @@ main::before { background: linear-gradient(to bottom, var(--raised) 0 var(--bar-
 .trend-level span,.trend-context { font-size:11px; }
 .trend-level strong { margin-left:auto; text-align:right; font:600 12px var(--mono); overflow-wrap:anywhere; }
 .trend-level .text-button { flex-shrink:0; }
-#editor-direction { display:block; color:var(--muted); margin-top:2px; }
 #trend-content summary { padding:8px 0; cursor:pointer; color:var(--link); }
 .trend-status { color:var(--amber); margin-bottom:5px; }
 

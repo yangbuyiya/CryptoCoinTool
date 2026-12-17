@@ -7,6 +7,9 @@ use std::{
 };
 
 const SCHEMA_VERSION: u32 = 3;
+// Older builds ignore extra fields on a rule and would monitor spot prices.
+// Only require the new format once a perpetual alert is actually saved.
+const PERPETUAL_VERSION: u32 = 4;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,6 +78,41 @@ pub enum Side {
     Short,
 }
 
+impl Side {
+    pub fn comparison(self, kind: RuleKind) -> Comparison {
+        match (self, kind) {
+            (Self::Long, RuleKind::TakeProfit) | (Self::Short, RuleKind::StopLoss) => {
+                Comparison::AtOrAbove
+            }
+            _ => Comparison::AtOrBelow,
+        }
+    }
+}
+
+/// The watchlist pair owns the rule. The alert may track a different instrument.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertSource {
+    #[default]
+    Spot,
+    OkxMark,
+    OkxLast,
+}
+
+impl AlertSource {
+    pub fn is_spot(&self) -> bool {
+        *self == Self::Spot
+    }
+
+    pub fn key(self, pair: &Pair) -> String {
+        match self {
+            Self::Spot => pair.symbol.clone(),
+            Self::OkxMark => format!("okx:mark:{}-USDT-SWAP", pair.base),
+            Self::OkxLast => format!("okx:last:{}-USDT-SWAP", pair.base),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Level {
@@ -109,10 +147,28 @@ pub struct Rule {
     pub pair: Pair,
     pub kind: RuleKind,
     pub comparison: Comparison,
+    #[serde(default, skip_serializing_if = "AlertSource::is_spot")]
+    pub source: AlertSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
     pub target: Decimal,
     pub status: RuleStatus,
+}
+
+impl Rule {
+    pub fn quote_key(&self) -> String {
+        self.source.key(&self.pair)
+    }
+
+    pub fn watches(&self, symbol: &str) -> bool {
+        if self.source.is_spot() {
+            self.pair.symbol == symbol
+        } else {
+            symbol.starts_with("okx:") && self.quote_key() == symbol
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -122,6 +178,10 @@ pub struct Trigger {
     pub pair: Pair,
     pub kind: RuleKind,
     pub comparison: Comparison,
+    #[serde(default, skip_serializing_if = "AlertSource::is_spot")]
+    pub source: AlertSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
     pub target: Decimal,
@@ -315,7 +375,7 @@ impl Store {
                         json["version"] = SCHEMA_VERSION.into();
                         Some((2, bytes))
                     }
-                    Some(3) => None,
+                    Some(3 | 4) => None,
                     _ => {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
@@ -323,7 +383,20 @@ impl Store {
                         ))
                     }
                 };
-                (serde_json::from_value(json)?, legacy)
+                let config: Config = serde_json::from_value(json)?;
+                for rule in &config.rules {
+                    if !rule.source.is_spot() || rule.side.is_some() {
+                        crate::alerts::validate_direction(
+                            rule.kind,
+                            Some(rule.comparison),
+                            rule.origin,
+                            rule.source,
+                            rule.side,
+                        )
+                        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                    }
+                }
+                (config, legacy)
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => (Config::default(), None),
             Err(error) => return Err(error),
@@ -346,6 +419,11 @@ impl Store {
         let mut pending = self.config.clone();
         let result = edit(&mut pending)?;
         if pending != self.config {
+            if pending.version == SCHEMA_VERSION
+                && pending.rules.iter().any(|r| !r.source.is_spot())
+            {
+                pending.version = PERPETUAL_VERSION;
+            }
             self.save(&pending)
                 .map_err(|error| format!("无法保存本地配置：{error}"))?;
             self.config = pending;
@@ -365,6 +443,11 @@ impl Store {
         temp.as_file().sync_all()?;
         if let Some((version, bytes)) = &self.legacy {
             self.backup_legacy(parent, *version, bytes)?;
+        } else if self.config.version == SCHEMA_VERSION
+            && config.version == PERPETUAL_VERSION
+            && self.path.try_exists()?
+        {
+            self.backup_legacy(parent, SCHEMA_VERSION, &fs::read(&self.path)?)?;
         }
         temp.persist(&self.path).map_err(|failure| failure.error)?;
         Ok(())
@@ -422,6 +505,8 @@ mod tests {
                     pair: pair("BTC"),
                     kind: RuleKind::Buy,
                     comparison: Comparison::AtOrBelow,
+                    source: AlertSource::Spot,
+                    side: None,
                     origin: None,
                     target: Decimal::new(65_000, 0),
                     status: RuleStatus::Triggered,
@@ -432,6 +517,8 @@ mod tests {
                     pair: pair("BTC"),
                     kind: RuleKind::Buy,
                     comparison: Comparison::AtOrBelow,
+                    source: AlertSource::Spot,
+                    side: None,
                     origin: None,
                     target: Decimal::new(65_000, 0),
                     price: Decimal::new(64_900, 0),

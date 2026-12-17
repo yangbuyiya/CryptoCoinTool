@@ -219,6 +219,33 @@ pub fn record_heading(
     }
 }
 
+fn trigger_title(record: &crypto_coin_tool::store::Trigger) -> String {
+    use crypto_coin_tool::store::{AlertSource, RuleKind, Side};
+    let source = match record.source {
+        AlertSource::Spot => format!("{} 现货", record.pair.exchange.name()),
+        AlertSource::OkxMark => "OKX 永续标记价".to_owned(),
+        AlertSource::OkxLast => "OKX 永续最新价".to_owned(),
+    };
+    let side = match (record.origin, record.side) {
+        (None, Some(Side::Long)) => "做多",
+        (None, Some(Side::Short)) => "做空",
+        (None, None) if record.kind != RuleKind::Buy => {
+            if record.comparison == Side::Short.comparison(record.kind) {
+                "做空"
+            } else {
+                "做多"
+            }
+        }
+        _ => "",
+    };
+    let direction = record_heading(record.kind, record.comparison, record.origin);
+    format!(
+        "{} · {source} {side}{direction} {} 已触发",
+        record.pair.base,
+        crypto_coin_tool::quotes::format_price(record.target)
+    )
+}
+
 pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Result<(), String> {
     #[cfg(windows)]
     return notify_toast(app, record);
@@ -248,13 +275,7 @@ fn notify_toast(
     }
     let id = &app.config().identifier;
     let uri = format!("{id}://record/{}/{}", record.rule_id, record.time_ms);
-    let direction = record_heading(record.kind, record.comparison, record.origin);
-    let title = xml_text(&format!(
-        "{} · {} {direction} {} 已触发",
-        record.pair.base,
-        record.pair.exchange.name(),
-        format_price(record.target)
-    ));
+    let title = xml_text(&trigger_title(record));
     let price = xml_text(&format!(
         "触发价 {} {}{}",
         format_price(record.price),
@@ -302,13 +323,7 @@ fn notify_system(
 ) -> Result<(), String> {
     use crypto_coin_tool::quotes::format_price;
     use tauri_plugin_notification::NotificationExt;
-    let direction = record_heading(record.kind, record.comparison, record.origin);
-    let title = format!(
-        "{} · {} {direction} {} 已触发",
-        record.pair.base,
-        record.pair.exchange.name(),
-        format_price(record.target)
-    );
+    let title = trigger_title(record);
     let body = format!(
         "触发价 {} {}{}",
         format_price(record.price),
@@ -331,6 +346,34 @@ fn notify_system(
 mod tests {
     use super::record_heading;
     use crypto_coin_tool::store::{Comparison, RuleKind};
+
+    #[test]
+    fn notification_names_the_actual_feed_even_for_a_binance_watchlist_pair() {
+        use crypto_coin_tool::store::{AlertSource, Side, Trigger};
+        let mut record = Trigger {
+            rule_id: 1,
+            pair: crypto_coin_tool::watchlist::demo_catalog().remove(0),
+            kind: RuleKind::TakeProfit,
+            comparison: Comparison::AtOrBelow,
+            side: Some(Side::Short),
+            source: AlertSource::OkxMark,
+            origin: None,
+            target: 65000.into(),
+            price: 64900.into(),
+            time_ms: 1000,
+            recovered: false,
+            delivery: None,
+        };
+        assert_eq!(
+            super::trigger_title(&record),
+            "BTC · OKX 永续标记价 做空止盈价 ≤ 65,000.00 已触发"
+        );
+        record.source = AlertSource::OkxLast;
+        assert!(super::trigger_title(&record).contains("OKX 永续最新价 做空止盈价 ≤"));
+        record.source = AlertSource::Spot;
+        record.side = None;
+        assert!(super::trigger_title(&record).contains("Binance 现货 做空止盈价 ≤"));
+    }
 
     #[test]
     fn headings_show_the_recorded_comparison_for_each_kind() {

@@ -116,6 +116,11 @@ impl Fixture {
                     "posSide":"net","pos":"-7","mgnMode":"isolated","lever":"3","avgPx":"3250",
                     "markPx":"3345","upl":"-0.00687","ccy":"ETH","uplRatio":"-0.0852"}])
             }
+        } else if path.contains("instType=FUTURES") && path.contains("ordType=conditional") {
+            json!([{"instType":"FUTURES","instId":"ETH-USD-270326","algoId":"90071992547409954",
+                "ordType":"oco","side":"buy","posSide":"net","state":"live","sz":"7","reduceOnly":true,
+                "tpTriggerPx":"3021.6","tpTriggerPxType":"index","tpOrdPx":"3020",
+                "slTriggerPx":"3512.8","slTriggerPxType":"mark","slOrdPx":"-1","cTime":"1796609999000"}])
         } else if !path.contains("instType=SWAP") {
             json!([])
         } else if path.starts_with("/api/v5/trade/orders-pending?") {
@@ -131,6 +136,14 @@ impl Fixture {
                 "ordType":"oco","side":"sell","posSide":"long","state":"live","closeFraction":"1",
                 "slTriggerPx":"63124.5","slTriggerPxType":"mark","slOrdPx":"-1",
                 "tpTriggerPx":"68345.6","tpTriggerPxType":"last","tpOrdPx":"-1","cTime":"1796610000000"}])
+        } else if path.contains("ordType=trigger") {
+            json!([{"instType":"SWAP","instId":"BTC-USDT-SWAP","algoId":"90071992547409955",
+            "ordType":"trigger","side":"sell","posSide":"short","state":"live","sz":"2",
+            "triggerPx":"64758.3","triggerPxType":"index","ordPx":"-1","cTime":"1796609998000",
+            "attachAlgoOrds":[{
+                "tpTriggerPx":"62345.6","tpTriggerPxType":"last","tpOrdPx":"-1",
+                "slTriggerPx":"66891.3","slTriggerPxType":"mark","slOrdPx":"-1"
+            }]}])
         } else {
             json!([])
         };

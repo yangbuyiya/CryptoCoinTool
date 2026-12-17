@@ -1,4 +1,4 @@
-//! OKX V5 public spot data. No credentials or private channels.
+//! OKX V5 public data. No credentials or private channels.
 use crate::{
     market::Quote,
     store::{Exchange, Pair},
@@ -14,6 +14,8 @@ use tokio_tungstenite::{
     },
     WebSocketStream,
 };
+
+pub(crate) mod perpetual;
 
 const REST: &str = "https://openapi.okx.com/api/v5";
 pub(crate) const PUBLIC_WS: &str = "wss://ws.okx.com/ws/v5/public";
@@ -219,9 +221,9 @@ pub async fn next_text(socket: &mut Socket) -> Option<Utf8Bytes> {
 }
 
 #[derive(Deserialize)]
-struct Frame {
+struct Frame<T> {
     arg: Channel,
-    data: Vec<Ticker>,
+    data: Vec<T>,
 }
 
 #[derive(Deserialize)]
@@ -232,7 +234,7 @@ struct Channel {
 }
 
 fn decode_stream(frame: &str) -> Option<Quote> {
-    let frame: Frame = serde_json::from_str(frame).ok()?;
+    let frame: Frame<Ticker> = serde_json::from_str(frame).ok()?;
     if frame.arg.channel != "tickers" {
         return None;
     }

@@ -133,7 +133,20 @@ The OKX public catalog, ticker snapshots, live streams and candlestick history c
 
 Choose Binance or OKX under Settings → General → Default market source (窗口设置 → 通用 → 默认行情来源). Binance remains the default for existing installations. Press `/` to search and add a spot pair. The exchange selector beside the search box overrides the default for that search session.
 
-You can keep BTC/USDT from both exchanges on the same watchlist. Each entry keeps its original source for quotes, charts, trends and alerts even after the default changes. A disconnected feed falls back to snapshots from that exchange. Stale quotes cannot trigger alerts. This feature uses only public data, requires no API key and has no access to account positions, orders or trading.
+You can keep BTC/USDT from both exchanges on the same watchlist. Each entry keeps its original source for quotes, charts, trends and spot alerts even after the default changes. A disconnected feed falls back to snapshots from that exchange. Stale quotes cannot trigger alerts. Spot and perpetual alerts use public data and require no API key.
+
+### Perpetual price alerts
+
+Open 到价提醒 on a Binance or OKX USDT pair. Add or edit a take-profit (止盈价) or stop-loss (止损价) rule, select OKX 永续, then choose the side and target. A BTC rule tracks `BTC-USDT-SWAP`. The default is mark price (标记价). Select 合约最新价 for the last trade on that contract. Buy alerts remain spot only.
+
+| Position | Take profit | Stop loss |
+| --- | --- | --- |
+| Long (做多) | Price ≥ target | Price ≤ target |
+| Short (做空) | Price ≤ target | Price ≥ target |
+
+Existing rules keep their spot feed. Trend plans retain their original side. Review the target when switching markets. Perpetual rules stay off spot charts. The rule list, notifications and history show the price source. If it becomes unavailable, evaluation pauses until that feed recovers. Saving or enabling a rule that already meets its condition requires confirmation.
+
+Local alerts work only while TICK is running. They never place orders or close positions. Saving the first perpetual alert upgrades the settings format and backs up an existing version 3 file as `settings.v3.bak`.
 
 ## View an OKX account
 
@@ -142,6 +155,8 @@ You can keep BTC/USDT from both exchanges on the same watchlist. Each entry keep
 3. Enter the API Key, Secret Key and API passphrase locally and select 验证并连接. Signed GET requests are limited to account configuration, positions, pending orders and pending algo orders. Clock correction uses public server time. TICK cannot place, amend or cancel orders, close positions, transfer funds or withdraw.
 
 **Positions (持仓)** shows perpetual and expiry futures in contracts, with unrealized P&L per position and no total across currencies. **Open orders (当前委托)** includes partially filled orders and their attached plans. **Algo orders (策略委托)** covers conditional and OCO take-profit/stop-loss orders, triggers and trailing stops. Grid, iceberg and other bots are outside this view.
+
+Order details distinguish opening and closing a long or short position when the exchange provides enough information. Take-profit and stop-loss conditions keep the order's original price basis (mark, last or index). Ambiguous net orders retain their original conditions without an inferred comparison.
 
 The visible view uses an authenticated OKX WebSocket for changes to positions and orders, with periodic REST checks and a manual refresh button. Between position updates, TICK estimates unrealized P&L using contract mark prices and labels it ≈ or 按标记价估算. If contract specifications are unavailable, it keeps the exchange value. Timing and pricing may differ from the mobile app.
 

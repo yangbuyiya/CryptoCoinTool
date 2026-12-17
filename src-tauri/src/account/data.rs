@@ -1,6 +1,8 @@
 //! 从 OKX 快照逐项提取 UI 所需字段。透传上游完整响应会泄漏不需要的账户信息。
 use super::client::ApiError;
+use crypto_coin_tool::store::{Comparison, RuleKind, Side};
 use rust_decimal::Decimal;
+use serde::Serialize;
 use serde_json::{json, Value};
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -99,8 +101,30 @@ fn execution(value: &str) -> String {
     }
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum OrderAction {
+    OpenLong,
+    CloseLong,
+    OpenShort,
+    CloseShort,
+}
+
+// 净持仓买入既可能开多，也可能平空。只有明确减仓时才能推断原仓位。
+fn order_action(side: &str, pos_side: &str, closing_only: bool) -> Option<OrderAction> {
+    match (side, pos_side) {
+        ("buy", "long") if !closing_only => Some(OrderAction::OpenLong),
+        ("sell", "short") if !closing_only => Some(OrderAction::OpenShort),
+        ("sell", "long") => Some(OrderAction::CloseLong),
+        ("buy", "short") => Some(OrderAction::CloseShort),
+        ("sell", "net") if closing_only => Some(OrderAction::CloseLong),
+        ("buy", "net") if closing_only => Some(OrderAction::CloseShort),
+        _ => None,
+    }
+}
+
 // 一条附带计划可同时具有多种触发条件。分批止盈还需保留各自的张数。
-fn stops(row: &Value, attached: bool) -> Vec<String> {
+fn stops(row: &Value, attached: bool, position: Option<Side>) -> Vec<String> {
     let mut plans = Vec::new();
     let qty = optional(row, "sz");
     let size = if attached && !qty.is_empty() {
@@ -108,13 +132,26 @@ fn stops(row: &Value, attached: bool) -> Vec<String> {
     } else {
         String::new()
     };
-    for (prefix, label) in [("tp", "止盈"), ("sl", "止损")] {
+    let direction = match position {
+        Some(Side::Long) => "多仓",
+        Some(Side::Short) => "空仓",
+        None => "",
+    };
+    for (prefix, label, kind) in [
+        ("tp", "止盈", RuleKind::TakeProfit),
+        ("sl", "止损", RuleKind::StopLoss),
+    ] {
         let price = optional(row, &format!("{prefix}TriggerPx"));
         let ratio = percent(row, &format!("{prefix}TriggerRatio"));
         let basis = price_basis(text(row, &format!("{prefix}TriggerPxType")));
         let order = optional(row, &format!("{prefix}OrdPx"));
         let condition = if !price.is_empty() {
-            format!(" · {basis} {price}")
+            let comparison = match position.map(|side| side.comparison(kind)) {
+                Some(Comparison::AtOrAbove) => "≥ ",
+                Some(Comparison::AtOrBelow) => "≤ ",
+                None => "",
+            };
+            format!(" · {basis} {comparison}{price}")
         } else if !ratio.is_empty() {
             format!(" · {basis} · 触发比例 {ratio}%")
         } else if !order.is_empty() {
@@ -122,7 +159,10 @@ fn stops(row: &Value, attached: bool) -> Vec<String> {
         } else {
             continue;
         };
-        plans.push(format!("{label}{size}{condition} · {}", execution(&order)));
+        plans.push(format!(
+            "{direction}{label}{size}{condition} · {}",
+            execution(&order)
+        ));
     }
     let mut trailing = vec![];
     for (name, label) in [
@@ -145,23 +185,39 @@ fn stops(row: &Value, attached: bool) -> Vec<String> {
     plans
 }
 
-fn plans(row: &Value, algo: bool, kind: &str) -> Result<Vec<String>> {
+fn plans(row: &Value, algo: bool, kind: &str, action: Option<OrderAction>) -> Result<Vec<String>> {
     let attached = match &row["attachAlgoOrds"] {
         Value::Array(orders) => orders.as_slice(),
         Value::Null => &[],
         _ => return Err(ApiError::Incomplete),
     };
     let mut plans = Vec::new();
+    // 附带止盈止损保护主单开出的仓位。单独提交的止盈止损还可用于追涨开多、
+    // 追跌开空，只有明确平仓时才套用仓位的止盈止损方向。
+    // https://www.okx.com/zh-hans/help/xi-strategy-order-types
+    let opened = match action {
+        Some(OrderAction::OpenLong) => Some(Side::Long),
+        Some(OrderAction::OpenShort) => Some(Side::Short),
+        _ => None,
+    };
     if algo && kind == "trigger" {
         let price = formatted(amount(row, "triggerPx")?);
         let basis = price_basis(text(row, "triggerPxType"));
         let execution = execution(&optional(row, "ordPx"));
         plans.push(format!("计划委托 · {basis} {price} · {execution}"));
-    } else if algo || attached.is_empty() {
-        plans = stops(row, false);
+    } else if algo {
+        let closed = match (kind, action) {
+            ("conditional" | "oco", Some(OrderAction::CloseLong)) => Some(Side::Long),
+            ("conditional" | "oco", Some(OrderAction::CloseShort)) => Some(Side::Short),
+            _ => None,
+        };
+        plans = stops(row, false, closed);
+    } else if attached.is_empty() {
+        // 部分普通委托仅在顶层提供附带止盈止损。
+        plans = stops(row, false, opened);
     }
     for entry in attached {
-        let lines = stops(entry, true);
+        let lines = stops(entry, true, opened);
         if lines.is_empty() {
             return Err(ApiError::Incomplete);
         }
@@ -222,6 +278,7 @@ pub(super) fn order<'a>(
     let reduce = row["reduceOnly"]
         .as_bool()
         .or_else(|| text(row, "reduceOnly").parse().ok());
+    let action = order_action(side, pos_side, all || reduce == Some(true));
     let mut out = json!({
         "key": id,
         "instId": inst,
@@ -232,8 +289,11 @@ pub(super) fn order<'a>(
         "size": size.map(formatted).unwrap_or_default(),
         "reduceOnly": reduce,
         "cTime": text(row, "cTime"),
-        "plans": plans(row, algo, kind)?,
+        "plans": plans(row, algo, kind, action)?,
     });
+    if let Some(action) = action {
+        out["action"] = json!(action);
+    }
     if algo {
         out["closeAll"] = all.into();
     } else {
