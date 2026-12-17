@@ -1,5 +1,13 @@
 # 桌面验收记录
 
+## 首页长按拖动排序 · Windows x64 · 2026-12-15
+
+OpenSpec 变更 `add-watchlist-long-press-reorder`，改动仅 `ui/watchlist.js` 与 `ui/app.css`，后端零改动。无头验证用无头 Chrome 158 + mock `window.__TAURI__`，六个场景 34 项断言全部通过：长按约 0.4s 进入拖动态、未达时长保持单击（弹出到价提醒）、实时让位重排、松手提交 `Reorder` 且顺序与 DOM 一致、保存失败回弹并提示、`pointercancel` 恢复原序、拖动中行情照常刷新、贴边自动滚动且松手停滚、管理视图方向键排序回归。拖动态截图留档于验收会话目录。Node 41 项测试通过。
+
+实机验收：`npx tauri build --debug --config src-tauri/tauri.qa.conf.json`（QA 标识 `com.ticktrend.qa`，产物 `Tick Trend QA_1.0.0_x64-setup.exe` 3.86 MiB）静默安装至 `C:\TickTrendQA`，`node scripts/desktop-acceptance.mjs simulated C:\TickTrendQA\crypto-coin-tool.exe` 启动隔离实例（初始顺序 BTC/ETH/SOL）。人工长按 ETH 自第二行拖至顶部松手，测试目录 `settings.json` 顺序变为 ETH/BTC/SOL；强杀进程后以同目录重启，行序恢复 ETH、BTC、SOL。orca computer 的后台输入无法到达 WebView2 自定义行、拖动原语无停留参数，长按手势由人工完成；快速单击不进拖动的行为由无头场景覆盖（点击路径未改动）。
+
+注意：Windows 上 `tauri build` 曾按合并后的平台配置重写 `src-tauri/Cargo.toml`，剥掉仅 macOS 需要的 `macos-private-api` feature（若该 diff 被提交会导致 macOS 编译失败）。已根治：把 `macOSPrivateApi: true` 提入基础 `tauri.conf.json` 并删除 `tauri.macos.conf.json`，使合并配置始终声明该开关；CLI 转而在 `cfg(target_os = "macos")` 依赖段补齐 feature，普通 Windows 构建不再剥离（修复前后各构建一次对比验证）。
+
 ## K 线看板 · Windows x64 基线 · 2026-12-11
 
 变更前代码 `311ac51`，Windows 11 26300，Rust / Cargo 1.100.0，Node 26.13.0，npm 11.20.0，Tauri CLI 2.13.0。各阶段使用同一隔离标识、同一工具链及以下命令。测试直接启动打包后的 Release 主程序，保留正式应用的实例和配置。安装包大小按 QA 标识的 NSIS 文件计算。
