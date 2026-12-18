@@ -21,6 +21,7 @@ impl Files {
         let file = path.with_file_name(match kind {
             "indicators" => "chart-indicators.json",
             "drawings" => "chart-drawings.json",
+            "derivatives" => "chart-derivatives.json",
             _ => return Err("未知图表文件".into()),
         });
         let old = read(&file)?;
@@ -74,6 +75,20 @@ pub fn chart_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn public_tools_have_a_separate_versioned_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Files::new(&dir.path().join("settings.json"));
+        let data = json!({"hover":false,"heatmap":{"on":true}});
+        files.access("derivatives", Some(data.clone())).unwrap();
+        assert_eq!(files.access("derivatives", None).unwrap(), data);
+        assert_eq!(files.access("indicators", None).unwrap(), json!({}));
+        assert_eq!(files.access("drawings", None).unwrap(), json!({}));
+        let file = dir.path().join("chart-derivatives.json");
+        fs::write(&file, r#"{"version":2,"data":{}}"#).unwrap();
+        assert!(files.access("derivatives", Some(json!({}))).is_err());
+        assert_eq!(fs::read_to_string(file).unwrap(), r#"{"version":2,"data":{}}"#);
+    }
     #[test]
     fn independent_files_leave_all_settings_and_future_formats_untouched() {
         let dir = tempfile::tempdir().unwrap();
