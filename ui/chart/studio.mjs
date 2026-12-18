@@ -1,6 +1,7 @@
 import {createPopup,element} from './controls.mjs';
 import {createEngine} from './indicators/engine.mjs';
 import {indicatorPanel} from './indicators/panel.mjs';
+import {createGuide} from './guide/index.mjs';
 import {drawMain,readValues,describeLevels,priceLimits} from './renderers/series.mjs';
 import {paneRenderer} from './renderers/pane.mjs';
 import {loadDaily,loadPrefix} from './market-daily.mjs';
@@ -12,7 +13,8 @@ export function createStudio({root,canvas,svg,label,redraw}){
   const invoke=window.__TAURI__.core.invoke;
   const popup=createPopup({root});
   const engine=createEngine({invoke,loadDaily,loadPrefix,redraw});
-  const panel=indicatorPanel({popup,invoke,redraw,retry:engine.retry});
+  const guide=createGuide(popup,()=>panel.items);
+  const panel=indicatorPanel({popup,guide,invoke,redraw,retry:engine.retry});
   const inspect=document.querySelector('#chart-inspect');
   const drawing=createDrawings({root,canvas,popup,redraw,invoke,svg});
   const account=createAccountOverlay({root,redraw});
@@ -81,5 +83,5 @@ export function createStudio({root,canvas,svg,label,redraw}){
     popup.dismiss(false);drawing.hide();account.hide();engine.clear();active=[];paneRead=null;
     inspect.hidden=true;point=null;main.replaceChildren();pane.replaceChildren();
   }
-  return {prepare,paint,read,hide,dismiss:()=>account.dismiss?.()||popup.dismiss()||drawing.dismiss()};
+  return {prepare,paint,read,hide,dismiss:()=>account.dismiss?.()||popup.back()||popup.dismiss()||drawing.dismiss()};
 }

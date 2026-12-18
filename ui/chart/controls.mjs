@@ -11,12 +11,12 @@ export function createPopup({root}){
   const panel=element('section',null,'chart-popup');
   panel.hidden=true;panel.setAttribute('role','region');
   root.before(panel);
-  let current,dispose;
+  let current,dispose,returnToList;
   function dismiss(focus=true){
     if(!current)return false;
     current.setAttribute('aria-expanded','false');
     if(focus)current.focus();
-    current=undefined;panel.hidden=true;panel.replaceChildren();
+    current=returnToList=undefined;panel.hidden=true;panel.replaceChildren();
     dispose?.();dispose=undefined;return true;
   }
   function open(trigger,heading,fill){
@@ -33,10 +33,30 @@ export function createPopup({root}){
     dispose=fill(panel);
     close.focus({preventScroll:true});
   }
+  function back(){
+    if(!returnToList)return false;
+    returnToList();returnToList=undefined;return true;
+  }
+  function detail(trigger,heading,body){
+    const head=panel.firstElementChild,title=head.firstElementChild,list=panel.lastElementChild;
+    const scroll=list.scrollTop;
+    const goBack=button('‹ 返回',back,'popup-back');
+    goBack.setAttribute('aria-label','返回'+title.textContent);
+    const name=element('strong',heading);
+    list.hidden=true;title.replaceWith(goBack,name);
+    panel.append(body);panel.setAttribute('aria-label',heading);
+    goBack.focus({preventScroll:true});
+    returnToList=()=>{
+      body.remove();goBack.remove();name.replaceWith(title);
+      panel.setAttribute('aria-label',title.textContent);
+      list.hidden=false;list.scrollTop=scroll;
+      trigger.focus({preventScroll:true});
+    };
+  }
   document.addEventListener('pointerdown',e=>{
     if(current&&!current.contains(e.target)&&!panel.contains(e.target))dismiss(false);
   },true);
-  return {open,dismiss,shown:trigger=>current===trigger};
+  return {open,detail,back,dismiss,shown:trigger=>current===trigger};
 }
 export function fileStore(kind,invoke,notify){
   let queue=Promise.resolve();

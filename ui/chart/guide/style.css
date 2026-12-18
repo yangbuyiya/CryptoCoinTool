@@ -1,0 +1,41 @@
+.guide-icon {display:block;flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+#chart-tools #chart-guide {display:flex;gap:5px;align-items:center;margin-left:auto;flex:none}
+#chart-guide .guide-icon {color:var(--link);width:16px;height:16px}
+@media(max-width:700px){
+  #chart-guide span {display:none}
+  #chart-tools #chart-guide {padding-inline:4px}
+  #chart-market-slot {min-width:96px}
+  #chart-market-slot select {max-width:100%}
+}
+.chart-popup .indicator-panel article>div>label:first-child:has(+.guide-help) {margin-right:0}
+.chart-popup .indicator-panel .guide-help {display:grid;place-items:center;margin-right:auto;margin-left:-4px;
+  color:var(--muted);background:none;min-width:22px;padding:0;border-color:transparent}
+.chart-popup .indicator-panel .guide-help:hover {color:var(--link);background:var(--link-surface)}
+.chart-popup>header button.popup-back {font-size:12px;color:var(--link);padding:1px 6px}
+.chart-popup>header .popup-back+strong {margin-right:auto;margin-left:3px}
+.chart-popup .guide-home {scroll-padding-top:80px;padding-bottom:5px}
+.guide-filter {position:sticky;top:0;background:var(--raised);padding-top:10px}
+.guide-filter label {padding:5px 8px;background:var(--surface);border:1px solid var(--edge);border-radius:6px;color:var(--muted)}
+.guide-filter label:focus-within {border-color:var(--link)}
+.guide-filter input {outline:none;border:0;padding:0;height:18px;flex:1;background:transparent;font-size:12px;color:var(--text)}
+.guide-filter input::placeholder {color:var(--muted)}
+.guide-home p {margin:0 0 3px;line-height:1.6;color:var(--muted)}
+.chart-popup .guide-list button {display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
+  padding:6px;text-align:left;border:0;background:transparent;border-radius:6px;font-size:12px;line-height:17px}
+.guide-list .guide-icon {color:var(--muted)}
+.chart-popup .guide-list button:hover,.chart-popup .guide-list button:focus-visible {background:var(--link-surface)}
+.guide-list button:hover .guide-icon {color:var(--link)}
+.guide-list button:hover small {color:var(--text)}
+.chart-popup .guide-detail {padding-top:10px;line-height:1.65;user-select:text;scroll-padding-top:8px}
+.guide-purpose {display:flex;gap:5px;justify-content:space-between;align-items:center;font-size:13px}
+.guide-purpose span {font-size:10px;flex:none;color:var(--muted);border:1px solid var(--edge);padding:0 4px;border-radius:4px}
+.guide-detail figure {margin:8px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:3px 6px}
+.guide-detail figure svg {display:block}
+.guide-detail p {margin:8px 0 0}
+.guide-detail b {margin-right:7px}
+.guide-detail .guide-example b {color:var(--link)}
+.guide-detail .guide-values {margin-top:8px;background:var(--link-surface);padding:4px 7px;border-radius:5px;
+  font-size:11px;font-variant-numeric:tabular-nums}
+.guide-detail .guide-caution {border-top:1px solid var(--line);padding-top:7px}
+.guide-detail .guide-caution b {color:var(--amber)}

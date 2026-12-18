@@ -1,7 +1,7 @@
 import {restore,rangeOf,validate,unavailable,enabled} from './registry.mjs';
 import {element,button,fileStore} from '../controls.mjs';
 
-export function indicatorPanel({popup,invoke,redraw,retry}){
+export function indicatorPanel({popup,guide,invoke,redraw,retry}){
   const trigger=document.querySelector('#chart-indicators');
   const pane=element('select');pane.id='chart-pane';pane.hidden=true;
   pane.setAttribute('aria-label','切换指标副图');trigger.after(pane);
@@ -88,7 +88,10 @@ export function indicatorPanel({popup,invoke,redraw,retry}){
     reset.hidden=!Object.keys(spec.params).length;
     const reload=button('重试',()=>retry(key)),focus=button('显示此副图',()=>{selected=key;save();});
     controls.set(key,{check,label,reload,focus});
-    line.append(title,focus,reload,reset);update();box.dataset.indicatorRow=key;
+    line.append(title);
+    const help=guide.helpButton(spec);
+    if(help)line.append(help);
+    line.append(focus,reload,reset);update();box.dataset.indicatorRow=key;
     box.append(line,label,fields,error);return box;
   }
   let tab='撑压线',content;

@@ -1,4 +1,5 @@
 @import url("./drawings/style.css");
+@import url("./guide/style.css");
 #chart-content {position:relative}
 #chart-tools {display:flex;align-items:center;flex:none;gap:6px;padding:4px 12px;
   border-bottom:1px solid var(--line);white-space:nowrap;min-height:31px}
