@@ -1,6 +1,8 @@
 import { accountTarget, createAccountFeed, selectPosition } from './account-controller.mjs';
 import { renderRows, renderSummary, updateTime } from './account-rows.mjs';
 import { renderQuotePositions } from './account-quotes.mjs';
+import { attachChartSubscriber, chartSubscriber } from './chart/account/access.mjs';
+import { installAccountSettings } from './chart/account/settings.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
 const byId = id => document.getElementById(id);
@@ -29,6 +31,7 @@ let triedRestore = false;
 let selected, locate;
 let summaryRows, displayedRows, channel;
 let warning = '';
+let token, chart;
 
 function errorMessage(failure) {
   // 原生命令只返回预先定义的提示，忽略 IPC、序列化等异常的详细信息。
@@ -37,6 +40,7 @@ function errorMessage(failure) {
 }
 
 function clearPrivateContent() {
+  chart?.stop();
   feed.stop();
   if (channel) channel.onmessage = () => {};
   channel = undefined;
@@ -134,7 +138,7 @@ const feed = createAccountFeed({
   subscribe(page, receive) {
     channel = new Channel();
     channel.onmessage = receive;
-    return invoke('account_stream', { page, onUpdate: channel });
+    return invoke('account_stream', { page, token, onUpdate: channel });
   },
   requestRefresh: () => invoke('account_refresh'),
   async onClosed(failure) {
@@ -176,6 +180,11 @@ function showManagement({ connected, remembered, pendingDelete }) {
 
 function showStatus(status, message = '') {
   const { connected, remembered, pendingDelete } = status;
+  if (view === 'chart') {
+    if (connected) chart.start(token);
+    else chart.error(message || '请在 OKX 账户面板连接只读账户');
+    return;
+  }
   warning = status.warning || '';
   if (!connected) {
     selected = locate = undefined;
@@ -199,6 +208,7 @@ function showStatus(status, message = '') {
 }
 
 function showUnavailable(message) {
+  if (view === 'chart') return chart.error(message);
   if (view === 'summary') return summaryMessage('账户暂不可用 · 点击重试', true);
   statusLine.textContent = '';
   accountError.textContent = message || '账户暂不可用，请确认窗口可见后重试。';
@@ -234,25 +244,28 @@ function syncView(force = false) {
     visible: !concealed && !document.hidden,
     panel, requested, summary: document.body.dataset.showPositionSummary === 'true',
     mode: document.documentElement.dataset.presentation,
+    chart: Boolean(chartSubscriber()),
   });
-  if (!force && next === view) return;
+  const nextChart = next === 'chart' ? chartSubscriber() : undefined;
+  if (!force && next === view && chart === nextChart) return;
   const previous = view;
   view = next;
   const ticket = ++version;
   clearPrivateContent();
+  chart = nextChart;
   if (next !== 'positions') locate = undefined;
   // tickViews 返回小窗时可立即还原摘要按钮的焦点，只在保护就绪后填入账户信息。
   if (next === 'summary') summaryMessage('正在读取 OKX 账户…');
-  else if (next) statusLine.textContent = '正在读取…';
+  else if (next && next !== 'chart') statusLine.textContent = '正在读取…';
   for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.dataset.accountPage === view));
   transition = transition.then(async () => {
-    if (previous) await invoke('account_stop');
+    if (previous && token) await invoke('account_stop', { token });
     if (ticket !== version) return;
     await visibilityReady;
     // 快速关闭设置时，先等防截图开关落盘，再让原生窗口读取该偏好。
     if (next) await window.tickWindowSettingsSaved();
     if (ticket !== version) return;
-    await invoke('account_protect', { enabled: Boolean(next) });
+    token = await invoke('account_protect', { enabled: Boolean(next) });
     if (next && ticket === version) readStatus(ticket);
   }).catch(failure => {
     if (next && ticket === version) showUnavailable(errorMessage(failure));
@@ -326,9 +339,14 @@ function hideAccount() {
   syncView();
 }
 window.addEventListener('tick-panel-change', () => syncView());
+attachChartSubscriber(() => syncView());
+installAccountSettings(invoke);
 window.addEventListener('tick-summary-change', () => syncView());
 document.addEventListener('visibilitychange', () => document.hidden ? hideAccount() : syncView());
 const visibilityReady = Promise.all([
+  window.__TAURI__.event.listen('account-disconnected', () => {
+    if (view === 'chart') chart.error('账户已断开');
+  }),
   window.__TAURI__.event.listen('account-conceal', ({ payload }) => {
     concealed = true;
     hideAccount();

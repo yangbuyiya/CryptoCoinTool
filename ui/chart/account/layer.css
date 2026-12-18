@@ -1,0 +1,24 @@
+#chart-account-slot { display:flex; gap:6px; align-items:center; min-width:0; }
+#chart-account-slot .account-chart-note { color:var(--amber); max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.account-chart-layer { position:absolute; inset:0; pointer-events:none; }
+.account-chart-positions { position:absolute; right:92px; top:4px; display:grid; gap:3px; max-height:66px; overflow:auto; scrollbar-width:thin; }
+.account-chart-positions button { display:block; min-height:19px; padding:1px 5px; border:1px solid currentColor; font:10px var(--mono); background:var(--raised); }
+.account-chart-positions [data-tone=up] { color:var(--up); }
+.account-chart-positions [data-tone=down] { color:var(--down); }
+.account-chart-layer i { position:absolute; border-top:1px dashed currentColor; opacity:.82; }
+.account-chart-layer button { pointer-events:auto; position:absolute; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid currentColor;
+  background:var(--raised); border-radius:4px; padding:1px 5px; min-height:0; height:20px; font:10px var(--mono); }
+.account-chart-layer [data-tone=up] { color:var(--up); }
+.account-chart-layer [data-tone=down] { color:var(--down); }
+.account-chart-layer [data-tone=amber] { color:var(--amber); }
+.account-chart-layer [data-tone=link] { color:var(--link); }
+.account-chart-card { position:absolute; z-index:4; right:12px; top:3px; background:var(--raised); border:1px solid var(--edge); border-radius:7px;
+  box-shadow:0 8px 24px #0004; width:min(350px,72%); max-height:calc(100% - 10px); display:flex; flex-direction:column; padding:10px; font-size:11px; }
+.account-chart-card header { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.account-chart-card small { margin-top:8px; color:var(--muted); }
+.account-chart-list { overflow-y:auto; scrollbar-width:thin; overscroll-behavior:contain; }
+.account-chart-list > div { border-top:1px solid var(--edge); line-height:1.65; overflow-wrap:anywhere; padding:5px 2px; }
+.account-chart-list > div::before { display:inline-block; content:''; width:6px; height:6px; border-radius:50%; margin-right:6px; background:var(--link); }
+.account-chart-list > [data-tone=up]::before { background:var(--up); }
+.account-chart-list > [data-tone=down]::before { background:var(--down); }
+.account-chart-list > [data-tone=amber]::before { background:var(--amber); }

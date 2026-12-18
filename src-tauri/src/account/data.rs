@@ -123,8 +123,16 @@ fn order_action(side: &str, pos_side: &str, closing_only: bool) -> Option<OrderA
     }
 }
 
+// 账户页和图表共享一次方向、触发依据和执行条件解析。图表不反解展示文案。
+#[derive(Serialize)]
+struct Plan {
+    category: &'static str,
+    price: String,
+    label: String,
+}
+
 // 一条附带计划可同时具有多种触发条件。分批止盈还需保留各自的张数。
-fn stops(row: &Value, attached: bool, position: Option<Side>) -> Vec<String> {
+fn stops(row: &Value, attached: bool, position: Option<Side>) -> Vec<Plan> {
     let mut plans = Vec::new();
     let qty = optional(row, "sz");
     let size = if attached && !qty.is_empty() {
@@ -159,10 +167,14 @@ fn stops(row: &Value, attached: bool, position: Option<Side>) -> Vec<String> {
         } else {
             continue;
         };
-        plans.push(format!(
-            "{direction}{label}{size}{condition} · {}",
-            execution(&order)
-        ));
+        plans.push(Plan {
+            category: prefix,
+            price,
+            label: format!(
+                "{direction}{label}{size}{condition} · {}",
+                execution(&order)
+            ),
+        });
     }
     let mut trailing = vec![];
     for (name, label) in [
@@ -180,12 +192,16 @@ fn stops(row: &Value, attached: bool, position: Option<Side>) -> Vec<String> {
         trailing.push(format!("回调比例 {ratio}%"));
     }
     if !trailing.is_empty() {
-        plans.push(format!("移动止盈止损{size} · {}", trailing.join(" · ")));
+        plans.push(Plan {
+            category: "orders",
+            price: String::new(),
+            label: format!("移动止盈止损{size} · {}", trailing.join(" · ")),
+        });
     }
     plans
 }
 
-fn plans(row: &Value, algo: bool, kind: &str, action: Option<OrderAction>) -> Result<Vec<String>> {
+fn plans(row: &Value, algo: bool, kind: &str, action: Option<OrderAction>) -> Result<Vec<Plan>> {
     let attached = match &row["attachAlgoOrds"] {
         Value::Array(orders) => orders.as_slice(),
         Value::Null => &[],
@@ -204,7 +220,11 @@ fn plans(row: &Value, algo: bool, kind: &str, action: Option<OrderAction>) -> Re
         let price = formatted(amount(row, "triggerPx")?);
         let basis = price_basis(text(row, "triggerPxType"));
         let execution = execution(&optional(row, "ordPx"));
-        plans.push(format!("计划委托 · {basis} {price} · {execution}"));
+        plans.push(Plan {
+            category: "orders",
+            label: format!("计划委托 · {basis} {price} · {execution}"),
+            price,
+        });
     } else if algo {
         let closed = match (kind, action) {
             ("conditional" | "oco", Some(OrderAction::CloseLong)) => Some(Side::Long),
@@ -221,12 +241,11 @@ fn plans(row: &Value, algo: bool, kind: &str, action: Option<OrderAction>) -> Re
         if lines.is_empty() {
             return Err(ApiError::Incomplete);
         }
-        for line in lines {
-            plans.push(if algo {
-                format!("附带 · {line}")
-            } else {
-                line
-            });
+        for mut line in lines {
+            if algo {
+                line.label = format!("附带 · {}", line.label);
+            }
+            plans.push(line);
         }
     }
     Ok(plans)
@@ -263,6 +282,15 @@ pub(super) fn order<'a>(
     product: &str,
     types: Option<&str>,
 ) -> Result<(&'a str, Value)> {
+    map_order(row, product, types, false)
+}
+
+pub(super) fn map_order<'a>(
+    row: &'a Value,
+    product: &str,
+    types: Option<&str>,
+    chart: bool,
+) -> Result<(&'a str, Value)> {
     let id = check_order(row, product, types)?;
     let algo = types.is_some();
     let inst = text(row, "instId");
@@ -289,8 +317,14 @@ pub(super) fn order<'a>(
         "size": size.map(formatted).unwrap_or_default(),
         "reduceOnly": reduce,
         "cTime": text(row, "cTime"),
-        "plans": plans(row, algo, kind, action)?,
     });
+    let plans = plans(row, algo, kind, action)?;
+    if chart {
+        out["plans"] = json!(plans);
+        out["mgnMode"] = text(row, "tdMode").into();
+    } else {
+        out["plans"] = json!(plans.into_iter().map(|plan| plan.label).collect::<Vec<_>>());
+    }
     if let Some(action) = action {
         out["action"] = json!(action);
     }

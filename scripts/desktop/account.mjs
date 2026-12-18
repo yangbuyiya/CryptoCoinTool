@@ -87,7 +87,7 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   assert.equal(await demo('count'), 0);
   await evaluate(`(async () => {
     window.publicEvents = [];
-    for (const topic of ['quotes','alerts-changed']) {
+    for (const topic of ['quotes','alerts-changed','chart-kline']) {
       await window.__TAURI__.event.listen(topic, event => window.publicEvents.push([topic,event.payload]));
     }
   })()`);
@@ -303,6 +303,92 @@ async function check({ pid, invoke, evaluate, click, input, command }) {
   await click('#menu-display');
   await click('#screenshot-protection');
   await until(async () => (await invoke('display_prefs')).screenshotProtection, '重新启用防截图');
+  await until(() => evaluate("!document.querySelector('#show-chart-account').disabled"), '图表偏好可用');
+  assert.equal((await invoke('account_chart_preferences')).enabled,false);
+  await click('#show-position-summary');
+  await click('#show-chart-account');
+  await click('#chart-account-liquidation');
+  await until(async () => {
+    const chart = await invoke('account_chart_preferences');
+    const prefs = await invoke('display_prefs');
+    return !prefs.showPositionSummary && prefs.screenshotProtection && chart.enabled && !chart.liquidation;
+  }, '图表账户独立开关不联动摘要和防截图');
+  await closeSettings();
+  await size(280,140);
+  await demo('chartOrder');
+  await demo('hedge');
+  const beforeChart = await demo('count');
+  await click('[data-symbol="BTC-USDT"] .quote-row');
+  await click('#chart-tab');
+  const market = async source => {
+    await evaluate(`(() => {
+      const menu = document.querySelector('#chart-market');
+      menu.value = '${source}';
+      menu.dispatchEvent(new Event('change'));
+    })()`);
+    await wait("!!document.querySelector('#chart-plot [data-time]')", '可用公开看板');
+  };
+  const cleared = () => wait(`document.querySelector('#chart-account-slot').hidden &&
+    !document.querySelector('.account-chart-positions').childElementCount &&
+    !document.querySelector('.account-chart-layer').childElementCount &&
+    !document.querySelector('.account-chart-list').childElementCount`, '离开图表立即清空私有内容');
+  const ready = () => wait(`!!document.querySelector('.account-chart-button:enabled') &&
+    !document.querySelector('.account-chart-note').textContent`, '账户各分类完成校准');
+  await wait("!!document.querySelector('#chart-plot [data-time]')",'现货 K 线');
+  await cleared();
+  assert.equal(await demo('count'),beforeChart);
+  await demo('failProtection');
+  await market('okxMark');
+  await wait("document.querySelector('.account-chart-note').textContent.includes('防截图')",'防截图失败提示');
+  assert.equal(await demo('count'),beforeChart);
+  assert.equal(await evaluate("document.querySelector('.account-chart-layer').childElementCount"),0);
+  await demo('restoreProtection');
+  await market('okxLast');
+  await ready();
+  await checkCapture(pid,true);
+  await wait("!!document.querySelector('.account-chart-layer button')",'当前挂单价签');
+  await click('.account-chart-button');
+  const rows = () => evaluate("document.querySelector('.account-chart-list').innerText");
+  const detail = await rows();
+  for (const fragment of ['多仓','空仓','USDT','剩余 6 张','指数价 64758.3','标记价 ≤ 63124.5','最新价 ≥ 68345.6','市价']) {
+    assert.ok(detail.includes(fragment),fragment);
+  }
+  assert.doesNotMatch(detail,/预估强平|270326/);
+  await shot(command,'chart-account');
+  await demo('fill');
+  await demo('closeShort');
+  await until(async () => {
+    const updated = await rows();
+    return updated.includes('均价 65100') && !updated.includes('剩余 6 张') && !updated.includes('均价 65550');
+  },'平仓和成交后只移除对应价签');
+  await click('.account-chart-card button');
+  const pan = (type,x) => command('Input.dispatchMouseEvent',
+    {type,x,y:228,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1});
+  await pan('mousePressed',110); await pan('mouseMoved',360); await pan('mouseReleased',360);
+  await wait("!document.querySelector('#chart-back').hidden",'历史回看');
+  await cleared();
+  await click('#chart-reset');
+  await ready();
+  await click('#chart-minimize');
+  await until(async () => (await invoke('demo_window_state'))[0],'图表最小化');
+  await cleared();
+  await invoke('demo_chart_state',{restore:true});
+  await ready();
+  await demo('toggle');
+  await cleared();
+  await demo('toggle');
+  await ready();
+  clean(await evaluate('window.publicEvents'));
+  clean(await evaluate('JSON.stringify([localStorage,sessionStorage])'));
+  clean(await readFile(join(profile,'okx-account','chart-layers.json'),'utf8'));
+  for (const cmd of ['demo_window_state','quote_snapshot','alert_history','list_watchlist','display_prefs']) clean(await invoke(cmd));
+  await market('spot');
+  await cleared();
+  await click('#rule-dialog [data-close]');
+  await size(280,140);
+  await openSettings();
+  await click('#menu-display');
+  await click('#show-position-summary');
   await closeSettings();
   await summary();
 }
@@ -354,7 +440,7 @@ async function checkRemembered() {
 
 try {
   await writeFile(settings, JSON.stringify({
-    version:3, watchlist:[], rules:[], history:[], nextRuleId:1, window:{size:[312,180]},
+    version:3, watchlist:[], rules:[], history:[], nextRuleId:1, window:{size:[312,180],position:[100,100],alwaysOnTop:false},
   }));
   await withDesktop(exe,profile,env,check);
   await withDesktop(exe,profile,env,async ({pid,invoke,click,evaluate}) => {
@@ -362,6 +448,8 @@ try {
     assert.equal((await invoke('display_prefs')).showPositionSummary,true);
     assert.equal((await invoke('display_prefs')).showChange,true);
     assert.equal((await invoke('display_prefs')).screenshotProtection,true);
+    assert.equal((await invoke('account_chart_preferences')).enabled,true);
+    assert.equal((await invoke('account_chart_preferences')).liquidation,false);
     assert.equal(await invoke('market_source'),'okx');
     await until(() => evaluate("document.querySelector('#summary-open').innerText.includes('连接 OKX')"),'重启未记住');
     assert.equal(await invoke('demo_account',{action:'count'}),0);
@@ -383,7 +471,7 @@ try {
   for (const file of await readdir(profile, {withFileTypes:true})) {
     if (file.isFile()) clean(await readFile(join(profile, file.name),'utf8'));
   }
-  console.log('OKX 持仓实时盈亏、首页多空、开平仓止盈止损、委托成交、断线恢复、快速隐藏、防截图开关、任务栏隐私与重启隔离通过');
+  console.log('OKX 持仓实时盈亏、图表账户图层、首页多空、开平仓止盈止损、委托成交、断线恢复、快速隐藏、防截图开关、任务栏隐私与重启隔离通过');
 } finally {
   await rm(profile,{recursive:true,force:true,maxRetries:5});
 }

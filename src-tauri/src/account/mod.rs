@@ -1,6 +1,7 @@
 //! Private account data travels only in replies to the main window.
 //! Never route credentials, responses or positions through the market event bus.
 mod book;
+mod chart;
 mod client;
 mod data;
 #[cfg(any(test, debug_assertions))]
@@ -42,7 +43,7 @@ pub struct Credentials {
     passphrase: String,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Page {
     Summary,
@@ -72,6 +73,10 @@ pub struct Account {
     // Only one operation can change the vault. Invalidation never waits for I/O.
     changes: AsyncMutex<()>,
     requests: AsyncMutex<()>,
+    checking: AsyncMutex<()>,
+    chart_settings: Mutex<chart::Settings>,
+    // 主窗口视图交接时，迟到的旧停止请求不能中断新视图。
+    consumer: Mutex<u32>,
     stop: watch::Sender<()>,
     refresh: watch::Sender<()>,
     // 账户可见性控制访问和任务栏预览，独立于可选的系统防截图设置。
@@ -85,10 +90,13 @@ pub struct Account {
 impl Account {
     pub fn new(dir: PathBuf) -> Self {
         Self {
+            chart_settings: Mutex::new(chart::Settings(dir.clone())),
+            consumer: Mutex::new(0),
             vault: Arc::new(Vault::new(dir)),
             session: Mutex::new(None),
             changes: AsyncMutex::new(()),
             requests: AsyncMutex::new(()),
+            checking: AsyncMutex::new(()),
             stop: watch::channel(()).0,
             refresh: watch::channel(()).0,
             view_active: AtomicBool::new(false),
@@ -223,6 +231,7 @@ impl Account {
     }
 
     async fn verified_client(&self, stop: &mut watch::Receiver<()>) -> Result<Arc<Client>> {
+        let _check = self.checking.lock().await;
         let (client, verify) = {
             let active = self.session.lock().unwrap();
             current(stop)?;
@@ -320,6 +329,7 @@ pub async fn account_disconnect(
     account: State<'_, Account>,
 ) -> Result<Status> {
     main_only(&window)?;
+    let _ = window.emit("account-disconnected", ());
     account.disconnect().await
 }
 
@@ -350,11 +360,13 @@ fn check_summary(window: &WebviewWindow, page: Page) -> Result<()> {
 pub fn account_stream(
     window: WebviewWindow,
     account: State<'_, Account>,
+    token: u32,
     page: Page,
     on_update: tauri::ipc::Channel<live::Update>,
 ) -> Result<()> {
     visible(&window, &account)?;
     check_summary(&window, page)?;
+    let _owner = account.require_consumer(token)?;
     account.stop(false);
     let stop = account.stop.subscribe();
     let refresh = account.refresh.subscribe();
@@ -375,10 +387,79 @@ pub fn account_refresh(window: WebviewWindow, account: State<'_, Account>) -> Re
     Ok(())
 }
 
+impl Account {
+    fn require_consumer(&self, token: u32) -> Result<std::sync::MutexGuard<'_, u32>> {
+        let owner = self.consumer.lock().unwrap();
+        if token == 0 || *owner != token || !self.view_active.load(Ordering::Acquire) {
+            return Err(STOPPED);
+        }
+        Ok(owner)
+    }
+
+    fn release_consumer(&self, token: u32) {
+        if let Ok(mut owner) = self.require_consumer(token) {
+            self.stop(false);
+            *owner = owner.wrapping_add(1).max(1);
+        }
+    }
+}
+
 #[tauri::command]
-pub fn account_stop(window: WebviewWindow, account: State<'_, Account>) -> Result<()> {
+pub fn account_chart_preferences(
+    window: WebviewWindow,
+    account: State<'_, Account>,
+    prefs: Option<chart::Preferences>,
+) -> Result<chart::Preferences> {
     main_only(&window)?;
+    account.chart_settings.lock().unwrap().access(prefs)
+}
+
+#[tauri::command]
+pub fn account_chart_stream(
+    window: WebviewWindow,
+    account: State<'_, Account>,
+    token: u32,
+    owner: String,
+    instrument: String,
+    on_update: tauri::ipc::Channel<chart::Frame>,
+) -> Result<()> {
+    visible(&window, &account)?;
+    if crate::widget_window::display_prefs(window.state::<Mutex<Store>>()).presentation
+        != Presentation::Default
+        || !chart::matches(
+            &window
+                .state::<Mutex<Store>>()
+                .lock()
+                .unwrap()
+                .config()
+                .watchlist,
+            &owner,
+            &instrument,
+        )
+    {
+        return Err(STOPPED);
+    }
+    let prefs = account.chart_settings.lock().unwrap().access(None)?;
+    if prefs.categories().is_empty() {
+        return Err(STOPPED);
+    }
+    let _owner = account.require_consumer(token)?;
     account.stop(false);
+    let stop = account.stop.subscribe();
+    tauri::async_runtime::spawn(async move {
+        let account = window.state::<Account>();
+        let _ = chart::run(&account, &instrument, prefs, stop, |frame| {
+            on_update.send(frame).is_ok()
+        })
+        .await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn account_stop(window: WebviewWindow, account: State<'_, Account>, token: u32) -> Result<()> {
+    main_only(&window)?;
+    account.release_consumer(token);
     Ok(())
 }
 
@@ -387,7 +468,7 @@ pub fn account_protect(
     window: WebviewWindow,
     account: State<'_, Account>,
     enabled: bool,
-) -> Result<()> {
+) -> Result<u32> {
     main_only(&window)?;
     if enabled
         && (account.hidden.load(Ordering::Acquire)
@@ -399,11 +480,21 @@ pub fn account_protect(
     if enabled {
         let prefs = crate::widget_window::display_prefs(window.state::<Mutex<Store>>());
         if prefs.screenshot_protection {
+            #[cfg(debug_assertions)]
+            if account
+                .demo
+                .as_ref()
+                .is_some_and(|fixture| fixture.protection_error.load(Ordering::Acquire))
+            {
+                return Err("无法启用防截图保护，请重试或在显示设置中关闭该选项");
+            }
             window
                 .set_content_protected(true)
                 .map_err(|_| "无法启用防截图保护，请重试或在显示设置中关闭该选项")?;
         }
     }
+    let mut owner = account.consumer.lock().unwrap();
+    *owner = owner.wrapping_add(1).max(1);
     if account.view_active.swap(enabled, Ordering::AcqRel) != enabled {
         if !enabled {
             account.stop(false);
@@ -412,7 +503,7 @@ pub fn account_protect(
         #[cfg(windows)]
         crate::taskbar_preview::protect(&window, enabled);
     }
-    Ok(())
+    Ok(*owner)
 }
 
 pub fn visibility(window: &WebviewWindow, hidden: bool) {
@@ -465,7 +556,13 @@ pub fn demo_account(
         "dropWs" => fixture.ws_down.store(true, Ordering::Release),
         "hedge" => fixture.hedged.store(true, Ordering::Release),
         "closeShort" => fixture.hedged.store(false, Ordering::Release),
+        "failProtection" => fixture.protection_error.store(true, Ordering::Release),
+        "restoreProtection" => fixture.protection_error.store(false, Ordering::Release),
         "fill" => fixture.filled.store(true, Ordering::Release),
+        "chartOrder" => {
+            fixture.chart_order.store(true, Ordering::Release);
+            fixture.filled.store(false, Ordering::Release);
+        }
         "count" => (),
         _ => return Err("不支持此测试操作"),
     }

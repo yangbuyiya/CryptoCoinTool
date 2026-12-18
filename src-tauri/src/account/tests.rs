@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::json;
 
-fn sample() -> Credentials {
+pub(super) fn sample() -> Credentials {
     Credentials {
         site: "global".into(),
         api_key: "fake-sample-api".into(),
@@ -10,7 +10,7 @@ fn sample() -> Credentials {
     }
 }
 
-fn isolated(dir: &tempfile::TempDir) -> Account {
+pub(super) fn isolated(dir: &tempfile::TempDir) -> Account {
     Account {
         vault: Arc::new(Vault::in_memory(dir.path().into())),
         demo: Some(Arc::new(demo::Fixture::default())),
@@ -18,9 +18,9 @@ fn isolated(dir: &tempfile::TempDir) -> Account {
     }
 }
 
-async fn wait_update(
+pub(super) async fn wait_update(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<Value>,
-    matches: impl Fn(&Value) -> bool,
+    mut matches: impl FnMut(&Value) -> bool,
 ) -> Value {
     tokio::time::timeout(Duration::from_secs(4), async {
         while let Some(value) = rx.recv().await {

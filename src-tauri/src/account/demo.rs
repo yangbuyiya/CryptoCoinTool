@@ -25,6 +25,8 @@ pub(super) struct Fixture {
     pub ws_down: AtomicBool,
     pub hedged: AtomicBool,
     pub filled: AtomicBool,
+    pub chart_order: AtomicBool,
+    pub protection_error: AtomicBool,
 }
 
 impl Fixture {
@@ -127,8 +129,13 @@ impl Fixture {
             if self.filled.load(Ordering::Relaxed) {
                 return json!({"code":"0","data":[]});
             }
+            let price = if self.chart_order.load(Ordering::Acquire) {
+                "120"
+            } else {
+                "65010"
+            };
             json!([{"instType":"SWAP","instId":"BTC-USDT-SWAP","ordId":"90071992547409931",
-                "ordType":"limit","sz":"10","accFillSz":"4","px":"65010","side":"buy","posSide":"long",
+                "ordType":"limit","sz":"10","accFillSz":"4","px":price,"side":"buy","posSide":"long",
                 "state":"partially_filled","reduceOnly":"false","cTime":"1796610000000",
                 "attachAlgoOrds":[{"slTriggerPx":"61234.56","slTriggerPxType":"mark","slOrdPx":"-1"}]}])
         } else if path.contains("ordType=conditional") {

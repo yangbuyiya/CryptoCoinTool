@@ -69,7 +69,7 @@ async fn unverified_and_mock_clients_cannot_open_private_sockets() {
     let (tx, _rx) = mpsc::channel(1);
     let fresh = Client::new(credentials()).unwrap();
     assert_eq!(
-        private(&fresh, Page::Orders, tx.clone()).await,
+        private(&fresh, Page::Orders, false, tx.clone()).await,
         Err(ApiError::Permission)
     );
     let demo = Client::fixture(
@@ -79,7 +79,7 @@ async fn unverified_and_mock_clients_cannot_open_private_sockets() {
     .unwrap();
     demo.verify().await.unwrap();
     assert_eq!(
-        private(&demo, Page::Positions, tx).await,
+        private(&demo, Page::Positions, true, tx).await,
         Err(ApiError::Unavailable)
     );
 }

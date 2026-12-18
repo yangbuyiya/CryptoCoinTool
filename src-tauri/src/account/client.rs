@@ -320,14 +320,22 @@ impl Client {
 
     // Keep the private rows in Rust. The same reducer validates REST and WS fields.
     pub(super) async fn snapshot(&self, page: Page) -> Result<Vec<Value>, ApiError> {
+        self.snapshot_for(page, false).await
+    }
+
+    pub(super) async fn snapshot_for(
+        &self,
+        page: Page,
+        swap_only: bool,
+    ) -> Result<Vec<Value>, ApiError> {
         if !self.verified.load(Ordering::Acquire) {
             return Err(ApiError::Permission);
         }
         let result = match page {
-            Page::Summary | Page::Positions => self.positions().await,
-            Page::Orders => self.orders(&[Book::Ordinary]).await,
+            Page::Summary | Page::Positions => self.positions(swap_only).await,
+            Page::Orders => self.orders(&[Book::Ordinary], swap_only).await,
             Page::Algos => {
-                self.orders(&[Book::Stops, Book::Trigger, Book::Trailing])
+                self.orders(&[Book::Stops, Book::Trigger, Book::Trailing], swap_only)
                     .await
             }
         };
@@ -337,9 +345,12 @@ impl Client {
         result
     }
 
-    async fn positions(&self) -> Result<Vec<Value>, ApiError> {
+    async fn positions(&self, swap_only: bool) -> Result<Vec<Value>, ApiError> {
         let mut rows = vec![];
         for product in [Product::Swap, Product::Futures] {
+            if swap_only && matches!(product, Product::Futures) {
+                continue;
+            }
             for row in self.get(Endpoint::Positions(product)).await? {
                 if row["instType"] != product.name() {
                     return Err(ApiError::Incomplete);
@@ -350,9 +361,12 @@ impl Client {
         Ok(rows)
     }
 
-    async fn orders(&self, books: &[Book]) -> Result<Vec<Value>, ApiError> {
+    async fn orders(&self, books: &[Book], swap_only: bool) -> Result<Vec<Value>, ApiError> {
         let mut orders = HashMap::<String, (u64, Value)>::new();
         for product in [Product::Swap, Product::Futures] {
+            if swap_only && matches!(product, Product::Futures) {
+                continue;
+            }
             for &book in books {
                 let mut seen = HashSet::new();
                 let mut after = None;

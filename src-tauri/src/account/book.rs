@@ -60,14 +60,24 @@ fn stale(page: Page, candidate: &Entry, existing: &Entry) -> bool {
 
 pub(super) struct Book {
     page: Page,
+    instrument: Option<String>,
     revision: u64,
     entries: HashMap<String, Entry>,
 }
 
 impl Book {
     pub fn new(page: Page, rows: Vec<Value>) -> Result<Self, ApiError> {
+        Self::scoped(page, rows, None)
+    }
+
+    pub fn scoped(
+        page: Page,
+        rows: Vec<Value>,
+        instrument: Option<&str>,
+    ) -> Result<Self, ApiError> {
         let mut book = Self {
             page,
+            instrument: instrument.map(str::to_owned),
             revision: 0,
             entries: HashMap::new(),
         };
@@ -128,6 +138,12 @@ impl Book {
             .as_str()
             .filter(|p| matches!(*p, "SWAP" | "FUTURES"))
             .ok_or(ApiError::Incomplete)?;
+        // 终态增量可能省略 instId，但只能删除本簿已有的订单或持仓。
+        if let Some(inst) = &self.instrument {
+            if product != "SWAP" || raw["instId"].as_str().is_some_and(|v| v != inst) {
+                return Ok(None);
+            }
+        }
         let (id, display) = match self.page {
             Page::Positions | Page::Summary => {
                 let display = data::position(&raw, product, self.page == Page::Summary)?;
@@ -162,6 +178,8 @@ impl Book {
                 );
                 let display = if pushed && ended {
                     None
+                } else if self.instrument.is_some() {
+                    Some(data::map_order(&raw, product, algo.then_some(ALGOS), true)?.1)
                 } else {
                     Some(data::order(&raw, product, algo.then_some(ALGOS))?.1)
                 };
@@ -172,6 +190,9 @@ impl Book {
             .as_str()
             .filter(|id| !id.trim().is_empty())
             .ok_or(ApiError::Incomplete)?;
+        if self.instrument.is_some() && raw["instId"].is_null() && !self.entries.contains_key(key) {
+            return Ok(None);
+        }
         Ok(Some((
             key.to_owned(),
             Entry {

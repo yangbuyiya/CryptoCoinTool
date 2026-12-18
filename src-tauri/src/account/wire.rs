@@ -88,10 +88,18 @@ fn account_topics(page: Page) -> (Route, Vec<Value>) {
     (route, topics)
 }
 
-pub(super) async fn private(client: &Client, page: Page, output: Sender<Frame>) -> Result<()> {
+pub(super) async fn private(
+    client: &Client,
+    page: Page,
+    swap_only: bool,
+    output: Sender<Frame>,
+) -> Result<()> {
     client.ws_timestamp()?;
     let deadline = Instant::now() + STARTUP;
-    let (route, topics) = account_topics(page);
+    let (route, mut topics) = account_topics(page);
+    if swap_only {
+        topics.retain(|topic| topic["instType"] == "SWAP");
+    }
     let creds = client.credentials();
     let socket = route.connect(&creds.site).await?;
     let login = login_message(creds, client.ws_timestamp()?)?;

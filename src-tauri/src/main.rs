@@ -594,6 +594,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             account::account_status,
+            account::account_chart_preferences,
+            account::account_chart_stream,
             account::account_connect,
             account::account_restore,
             account::account_disconnect,

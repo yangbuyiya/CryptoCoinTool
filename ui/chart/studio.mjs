@@ -4,6 +4,7 @@ import {indicatorPanel} from './indicators/panel.mjs';
 import {drawMain,readValues,describeLevels,priceLimits} from './renderers/series.mjs';
 import {paneRenderer} from './renderers/pane.mjs';
 import {loadDaily,loadPrefix} from './market-daily.mjs';
+import {createAccountOverlay} from './account/index.mjs';
 import {createDrawings} from './drawings/index.mjs';
 
 export function createStudio({root,canvas,svg,label,redraw}){
@@ -13,6 +14,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
   const panel=indicatorPanel({popup,invoke,redraw,retry:engine.retry});
   const inspect=document.querySelector('#chart-inspect');
   const drawing=createDrawings({root,canvas,popup,redraw,invoke,svg});
+  const account=createAccountOverlay({root,redraw});
   const main=svg(canvas,'g',{'clip-path':'url(#structure-clip)','data-indicator-lines':''});
   const pane=svg(canvas,'g',{'data-indicator-pane':''});
   let active=[],selected,ctx,paneRead,info=[],point;
@@ -49,7 +51,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
   }
   function paint(geom,rows){
     paneRead=null;main.replaceChildren();pane.replaceChildren();
-    if(!geom){drawing.hide();inspect.hidden=true;return;}
+    if(!geom){account.hide();drawing.hide();inspect.hidden=true;return;}
     const args={view:ctx.view,geom,rows,history:ctx.history};
     for(const row of active){
       const {spec}=row.item;
@@ -62,6 +64,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
       }catch{row.error='绘制失败';row.output=null;}
     }
     try{drawing.draw(args);}catch{drawing.hide();}
+    try{account.draw(args);}catch{account.hide();}
   }
   function read(i,latest){
     const lastClosed=latest&&ctx.span.start+i>=ctx.bars.length;
@@ -73,8 +76,8 @@ export function createStudio({root,canvas,svg,label,redraw}){
     inspect.textContent=(lastClosed?'上根收盘 · ':'')+info.join('　');
   }
   function hide(){
-    popup.dismiss(false);drawing.hide();engine.clear();active=[];paneRead=null;
+    popup.dismiss(false);drawing.hide();account.hide();engine.clear();active=[];paneRead=null;
     inspect.hidden=true;point=null;main.replaceChildren();pane.replaceChildren();
   }
-  return {prepare,paint,read,hide,dismiss:()=>popup.dismiss()||drawing.dismiss()};
+  return {prepare,paint,read,hide,dismiss:()=>account.dismiss?.()||popup.dismiss()||drawing.dismiss()};
 }

@@ -24,9 +24,9 @@ const COALESCE: Duration = Duration::from_millis(40);
 pub struct Update {
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    rows: Option<Vec<Value>>,
+    pub(super) rows: Option<Vec<Value>>,
     message: &'static str,
-    estimated: bool,
+    pub(super) estimated: bool,
 }
 impl Update {
     fn status(state: &'static str, message: &'static str) -> Self {
@@ -62,7 +62,7 @@ struct Socket<'a> {
     frames: mpsc::Receiver<Frame>,
 }
 enum Source {
-    Private(Page),
+    Private(Page, bool),
     Marks(Vec<String>),
 }
 impl<'a> Socket<'a> {
@@ -77,7 +77,7 @@ impl<'a> Socket<'a> {
                 return fixture
                     .stream(
                         match source {
-                            Source::Private(p) => Some(p),
+                            Source::Private(p, _) => Some(p),
                             _ => None,
                         },
                         tx,
@@ -85,7 +85,9 @@ impl<'a> Socket<'a> {
                     .await;
             }
             match source {
-                Source::Private(page) => wire::private(client, page, tx).await,
+                Source::Private(page, swap_only) => {
+                    wire::private(client, page, swap_only, tx).await
+                }
                 Source::Marks(ids) => wire::marks(&client.credentials().site, &ids, tx).await,
             }
         });
@@ -210,14 +212,30 @@ pub(super) async fn run(
     account: &Account,
     page: Page,
     mut stop: watch::Receiver<()>,
+    refresh: watch::Receiver<()>,
+    send: impl Fn(Update) -> bool + Sync,
+) {
+    let _request = tokio::select! {
+        biased;
+        _ = stop.changed() => return,
+        request = account.requests.lock() => request,
+    };
+    stream(account, page, None, stop, refresh, send).await;
+}
+
+// 图表共享一次授权和取消信号。各类别独立校准和过期，不再抢占同一请求锁。
+pub(super) async fn stream(
+    account: &Account,
+    page: Page,
+    instrument: Option<&str>,
+    mut stop: watch::Receiver<()>,
     mut refresh: watch::Receiver<()>,
     send: impl Fn(Update) -> bool + Sync,
 ) {
     let mut guard = stop.clone();
     let work = async {
-        let _request = account.requests.lock().await;
         loop {
-            let result = drive(account, page, &mut guard, &mut refresh, &send).await;
+            let result = drive(account, page, instrument, &mut guard, &mut refresh, &send).await;
             let Err(message) = result else { return };
             if message == STOPPED {
                 return;
@@ -245,17 +263,24 @@ pub(super) async fn run(
 async fn drive(
     account: &Account,
     page: Page,
+    instrument: Option<&str>,
     guard: &mut watch::Receiver<()>,
     refresh: &mut watch::Receiver<()>,
     send: &(impl Fn(Update) -> bool + Sync),
 ) -> super::Result<()> {
     let client = account.verified_client(guard).await?;
-    let mut private = Socket::new(account, &client, Source::Private(page), Duration::ZERO);
+    let swap_only = instrument.is_some();
+    let mut private = Socket::new(
+        account,
+        &client,
+        Source::Private(page, swap_only),
+        Duration::ZERO,
+    );
     let mut marks = Marks::default();
     let mut retry = Duration::from_secs(1);
     let mut ready = false;
     let mut aligned = false;
-    let mut book = Book::new(page, vec![]).map_err(|e| e.message())?;
+    let mut book = Book::scoped(page, vec![], instrument).map_err(|e| e.message())?;
     let mut snapshot: Task<'_, Result<Book>> = None;
     let mut started = 0;
     let mut subscribed = false;
@@ -307,7 +332,11 @@ async fn drive(
                 started = book.revision();
                 let client = client.clone();
                 snapshot = Some(Box::pin(async move {
-                    Book::new(page, client.snapshot(page).await?)
+                    Book::scoped(
+                        page,
+                        client.snapshot_for(page, swap_only).await?,
+                        instrument,
+                    )
                 }));
             }
             Event::Snapshot(result) => {
@@ -377,7 +406,7 @@ async fn drive(
                 if e == ApiError::Time {
                     let _ = client.sync_clock().await;
                 }
-                private = Socket::new(account, &client, Source::Private(page), retry);
+                private = Socket::new(account, &client, Source::Private(page, swap_only), retry);
                 retry = (retry * 2).min(Duration::from_secs(30));
             }
             Event::Mark => dirty = true,

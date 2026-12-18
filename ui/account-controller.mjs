@@ -111,8 +111,9 @@ export function tone(value) {
   return value.startsWith('-') ? 'down' : 'up';
 }
 
-export function accountTarget({ visible, panel, requested, summary, mode }) {
+export function accountTarget({ visible, panel, requested, summary, mode, chart }) {
   if (!visible) return '';
   if (panel === 'account') return requested;
+  if (panel === 'chart' && chart && mode === 'default') return 'chart';
   return !panel && summary && mode === 'default' ? 'summary' : '';
 }
