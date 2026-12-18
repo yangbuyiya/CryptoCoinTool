@@ -179,6 +179,16 @@ The same switch shows OKX P&L between the ticker and spot price for assets with 
 
 Before changing accounts, uninstalling or downgrading, select 管理连接 → 断开并忘记. This removes local access. Revoke the key separately on OKX. If deletion fails, unlock the vault and select 重试删除本机凭据. For manual removal, find the matching `com.cryptocointool.desktop.okx.<id>` in Credential Manager → Windows Credentials → Generic Credentials or in Keychain Access on macOS. The local app data file `okx-account/okx-vault.json` contains only the random ID and restore flag. Remove only the matching entry and retry deletion in the app.
 
+## Chart indicators
+
+Open the candlestick dashboard from either exchange. Use the [market selector](docs/chart-market.md) to switch between spot and OKX USDT perpetual mark or last prices. Mark prices have no volume. Return to spot to restore the original trend layers.
+
+Open Indicators (指标) to independently toggle and reset horizontal pivot levels, rolling channels, support and resistance zones, and projected trend lines. You can combine them with previous-day pivots, Supertrend, MA, EMA, Bollinger bands, RSI, KDJ, ATR, MACD, intraday VWAP and estimated visible-range volume profiles. The original volume and MACD shortcuts remain linked. Settings are saved locally.
+
+Use the book icon (看图指南) on the right of the chart toolbar to search by name or purpose. The question mark next to each indicator opens its illustrated guide with examples and notes on the current settings.
+
+Use the retracement tool to place two anchors. Indicator alerts snapshot the selected price source, interval and parameters. Each activation fires at most once on a confirmed close, including when the dashboard is closed and the app is running. The read-only OKX account overlay is opt-in. See the [chart guide](docs/chart-indicators.md), [drawing controls](docs/chart-fibonacci.md) and [account privacy settings](docs/chart-account.md).
+
 ## Spot trend
 
 Click a watchlist row or the bell, then select the trend tab. It displays closed hourly bars from the selected exchange, the four-hour context from the same feed, and UTC close times. A neutral reading shows support and resistance. Returning to quotes restores the original window size.
