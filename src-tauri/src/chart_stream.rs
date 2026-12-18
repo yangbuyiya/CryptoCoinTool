@@ -153,6 +153,8 @@ fn newer(old: Option<&Update>, next: &Update) -> bool {
 
 struct Active {
     session: u64,
+    owner: String,
+    symbol: String,
     task: tauri::async_runtime::JoinHandle<()>,
     cancel: tokio::sync::watch::Sender<()>,
 }
@@ -165,6 +167,24 @@ impl Drop for Active {
 #[derive(Default)]
 pub struct ChartStream(Mutex<Option<Active>>);
 impl ChartStream {
+    /// Other public tools may follow the active chart, never replace it.
+    pub(crate) fn follow(
+        &self,
+        session: u64,
+        identity: Option<(&str, &str)>,
+    ) -> Result<tokio::sync::watch::Receiver<()>, String> {
+        self.0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|a| {
+                a.session == session
+                    && identity.is_none_or(|(owner, symbol)| a.owner == owner && a.symbol == symbol)
+            })
+            .map(|a| a.cancel.subscribe())
+            .ok_or_else(|| "看板已切换".to_owned())
+    }
+
     /// A superseded chart must not continue paging through REST history.
     /// Independent callers without a window session keep their own lifetime.
     pub async fn while_active<T>(
@@ -175,14 +195,7 @@ impl ChartStream {
         let Some(session) = session else {
             return future.await;
         };
-        let mut cancel = self
-            .0
-            .lock()
-            .unwrap()
-            .as_ref()
-            .filter(|a| a.session == session)
-            .map(|a| a.cancel.subscribe())
-            .ok_or("看板已切换")?;
+        let mut cancel = self.follow(session, None)?;
         tokio::select! {
             biased;
             _=cancel.changed()=> Err("看板已切换".into()),
@@ -235,9 +248,17 @@ pub fn chart_subscription(
     }
     let mut current = stream.0.lock().unwrap();
     current.take();
-    let task = tauri::async_runtime::spawn(run(window.clone(), owner, symbol, session, interval));
+    let task = tauri::async_runtime::spawn(run(
+        window.clone(),
+        owner.clone(),
+        symbol.clone(),
+        session,
+        interval,
+    ));
     *current = Some(Active {
         session,
+        owner,
+        symbol,
         task,
         cancel: tokio::sync::watch::channel(()).0,
     });
@@ -363,14 +384,22 @@ mod tests {
         let stream = ChartStream::default();
         let worker = |session| Active {
             session,
+            owner: "BTCUSDT".into(),
+            symbol: "okx:mark:BTC-USDT-SWAP".into(),
             task: tauri::async_runtime::spawn(std::future::pending()),
             cancel: tokio::sync::watch::channel(()).0,
         };
         stream.0.lock().unwrap().replace(worker(1));
         stream.0.lock().unwrap().replace(worker(2));
+        let follow = |session, owner, symbol| stream.follow(session, Some((owner, symbol)));
+        let follower = follow(2, "BTCUSDT", "okx:mark:BTC-USDT-SWAP").unwrap();
+        assert!(follow(1, "BTCUSDT", "okx:mark:BTC-USDT-SWAP").is_err());
+        assert!(follow(2, "BTC-USDT", "okx:mark:BTC-USDT-SWAP").is_err());
+        assert!(follow(2, "BTCUSDT", "okx:last:BTC-USDT-SWAP").is_err());
         stream.cancel(1);
         assert_eq!(stream.0.lock().unwrap().as_ref().unwrap().session, 2);
         stream.cancel(2);
+        assert!(follower.has_changed().is_err());
         assert!(stream.0.lock().unwrap().is_none());
     }
 
@@ -379,6 +408,8 @@ mod tests {
         let stream = ChartStream::default();
         stream.0.lock().unwrap().replace(Active {
             session: 9,
+            owner: "BTC-USDT".into(),
+            symbol: "BTC-USDT".into(),
             task: tauri::async_runtime::spawn(std::future::pending()),
             cancel: tokio::sync::watch::channel(()).0,
         });

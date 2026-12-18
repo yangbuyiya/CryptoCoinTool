@@ -17,8 +17,8 @@ use tokio_tungstenite::{
 
 pub(crate) mod perpetual;
 
-const REST: &str = "https://openapi.okx.com/api/v5";
-pub(crate) const PUBLIC_WS: &str = "wss://ws.okx.com/ws/v5/public";
+pub const REST: &str = "https://openapi.okx.com/api/v5";
+pub const PUBLIC_WS: &str = "wss://ws.okx.com/ws/v5/public";
 pub const BUSINESS_WS: &str = "wss://ws.okx.com/ws/v5/business";
 pub type Socket = WebSocketStream<reqwest::Upgraded>;
 

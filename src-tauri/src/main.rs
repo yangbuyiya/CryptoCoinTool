@@ -22,6 +22,7 @@ mod boss_hotkey;
 mod chart_files;
 mod chart_indicators;
 mod chart_stream;
+mod derivatives;
 mod desktop;
 mod indicator_alerts;
 #[cfg(windows)]
@@ -514,6 +515,7 @@ fn main() {
     }
     let builder = tauri::Builder::default()
         .manage(chart_stream::ChartStream::default())
+        .manage(derivatives::Service::default())
         .manage(desktop::Activation::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             desktop::queue_activation(app, args);
@@ -622,6 +624,9 @@ fn main() {
             indicator_alerts::indicator_list,
             chart_layers,
             chart_stream::chart_subscription,
+            derivatives::derivatives_request,
+            derivatives::derivatives_cancel,
+            derivatives::derivatives_stream,
             market_source,
             search_pairs,
             edit_watchlist,
