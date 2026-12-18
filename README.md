@@ -16,6 +16,13 @@
   <a href="#性能实测">性能</a> · <a href="#快速开始">快速开始</a>
 </p>
 
+<p align="center">
+  <a href="https://cdn.jsdelivr.net/gh/yangbuyiya/CryptoCoinTool@main/docs/promo/TICK-96s-1080p60.mp4">
+    <img src="docs/promo/TICK-cover.png" width="800" alt="刻度 TICK 宣传片封面，一眼行情，洞察趋势"><br>
+    <strong>▶ 观看完整宣传片</strong>
+  </a> · 1 分 36 秒 · <a href="docs/promo/TICK-96s-1080p60.mp4">MP4 文件（1080p 60 帧）</a>
+</p>
+
 ## 功能特性
 
 - **OKX 合约账户（可选）**。在小窗查看单个实盘账户的持仓、浮盈亏、普通委托和策略委托。只接受纯读取权限。[连接和清除凭据](#查看-okx-合约账户)

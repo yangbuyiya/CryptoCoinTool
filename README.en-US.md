@@ -16,6 +16,13 @@
   <a href="#performance">Performance</a> · <a href="#quick-start">Quick start</a>
 </p>
 
+<p align="center">
+  <a href="https://cdn.jsdelivr.net/gh/yangbuyiya/CryptoCoinTool@main/docs/promo/TICK-96s-1080p60.mp4">
+    <img src="docs/promo/TICK-cover.png" width="800" alt="TICK video cover showing a candlestick chart with trend lines and price zones"><br>
+    <strong>▶ Watch the full video</strong>
+  </a> · 1 min 36 sec · Chinese · <a href="docs/promo/TICK-96s-1080p60.mp4">MP4 file (1080p, 60 fps)</a>
+</p>
+
 ## Features
 
 - **Optional OKX account.** Check positions, unrealized P&L, open orders and algo orders for one live account. [Read-only access and credential removal](#view-an-okx-account)
