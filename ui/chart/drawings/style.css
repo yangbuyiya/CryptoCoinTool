@@ -1,0 +1,22 @@
+#fib-message {
+  pointer-events:none;position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:2;
+  padding:4px 9px;border:1px solid var(--link);border-radius:5px;white-space:nowrap;
+  color:var(--link);background:var(--raised);font:11px var(--mono);
+}
+#chart-plot svg.fib-handle {cursor:grab}
+#chart-plot svg.fib-dragging {cursor:grabbing}
+#chart-tools #chart-fib[aria-pressed=true],.fib-manager #fib-new {
+  color:var(--link);border-color:var(--link);background:var(--link-surface)
+}
+.chart-popup .fib-manager nav {justify-content:space-between;gap:14px}
+.chart-popup .fib-manager nav small {margin:0}
+.fib-manager .fib-off strong,.fib-manager .fib-off small {color:var(--muted)}
+.fib-manager strong {font:12px var(--mono)}
+.fib-manager article>div:last-of-type {margin-top:6px}
+.fib-manager button[data-fib-action=delete] {margin-left:auto;color:var(--amber)}
+.fib-ratios {margin-top:8px;background:var(--surface);border-radius:6px;padding:8px}
+.fib-ratios>div {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fib-ratios>div+div {margin-top:8px}
+.fib-ratios button:first-of-type {margin-left:auto}
+.chart-popup .fib-ratios input[type=number] {width:80px}
+.fib-ratios label {font:11px var(--mono);min-width:64px}

@@ -71,7 +71,7 @@ test('math cannot import account, notification, network, storage or windows',asy
   for(const invalid of ['use crate::account::Position','use reqwest::Client','use tauri::Window','use std::fs;'])assert.equal(pure(invalid),false);
   const dir='src-tauri/src/indicators/';
   for(const file of await readdir(dir))if(file.endsWith('.rs'))assert.ok(pure(await readFile(dir+file,'utf8')),file);
-  for(const sub of ['indicators','renderers'])for(const file of await readdir('ui/chart/'+sub)){
+  for(const sub of ['indicators','renderers','drawings'])for(const file of await readdir('ui/chart/'+sub)){
     if(file.endsWith('.mjs'))assert.doesNotMatch(await readFile('ui/chart/'+sub+'/'+file,'utf8'),/\/account\/|fetch\(|new WebSocket/);
   }
 });
