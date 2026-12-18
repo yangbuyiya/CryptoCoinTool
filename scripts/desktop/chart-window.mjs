@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path';
 import {withDesktop,until} from './session.mjs';
 import {windows} from './trend-check.mjs';
 
-const exe = resolve('src-tauri/target/debug/tick-chart-qa.exe');
+const exe = resolve(process.argv[2] || 'src-tauri/target/debug/tick-chart-qa.exe');
 const monitors = windows('monitors');
 const bounds = app => app.evaluate('[screenX,screenY,innerWidth,innerHeight,devicePixelRatio]');
 const expectSize = (app,w,h) => until(()=>app.evaluate('innerWidth==='+w+' && innerHeight==='+h),w+'×'+h);
@@ -45,7 +45,7 @@ for (const [width,height,scale] of [[312,180,1],[280,140,2],[376,216,1]]) {
     await until(()=>app.evaluate("!document.querySelector('#chart-layers').open"),'先关图层');
     await maximized();
     await app.click('[data-level=stop]');
-    await expectSize(app,340,300).catch(async e=>{console.log('编辑器',await bounds(app));throw e;});
+    await expectSize(app,340,404).catch(async e=>{console.log('编辑器',await bounds(app));throw e;});
     await escape();await maximized();
     await app.click('#chart-out');
     await escape();await expectSize(app,640,460);

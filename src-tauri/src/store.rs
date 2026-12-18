@@ -317,6 +317,8 @@ pub struct Config {
     pub window: WindowSettings,
     #[serde(default)]
     pub chart_layers: ChartLayers,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub indicator_owners: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     pub display: DisplayPrefs,
 }
@@ -332,6 +334,7 @@ impl Default for Config {
             next_rule_id: 1,
             window: WindowSettings::default(),
             chart_layers: ChartLayers::default(),
+            indicator_owners: Default::default(),
             display: DisplayPrefs::default(),
         }
     }

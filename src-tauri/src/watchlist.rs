@@ -100,6 +100,7 @@ pub fn apply(config: &mut Config, catalog: &[Pair], edit: WatchlistEdit) -> Resu
         WatchlistEdit::Remove { symbol } => {
             let index = position(config, &symbol)?;
             let pair = config.watchlist.remove(index);
+            config.indicator_owners.remove(&pair.symbol);
             for rule in config.rules.iter_mut().filter(|rule| rule.pair == pair) {
                 rule.status = RuleStatus::Paused;
             }

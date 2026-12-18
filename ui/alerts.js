@@ -353,6 +353,25 @@ import { pricePoller } from './alert-prices.mjs';
       historyEmpty.hidden = records.length > 0;
       $('#history-heading').textContent = '触发记录 · ' + records.length + ' 条';
       window.tickRecords(history, records);
+      try {
+        const result = await invoke('indicator_list');
+        for (const event of result.history) {
+          const li = document.createElement('li');
+          li.dataset.record = 'i' + event.id + '-' + event.time;
+          li.tabIndex = -1;
+          if (li.dataset.record === activeRecord) li.setAttribute('aria-current','true');
+          const title = document.createElement('strong'), detail = document.createElement('small');
+          title.textContent = '指标 · ' + event.label;
+          detail.textContent = when(event.time) + ' 收盘 ' + event.price + (event.level!=null?' · 原价位 '+event.level:'') +
+            (event.recovered?' · 恢复检测':'') + ' · ' + event.delivery;
+          li.append(title,detail);
+          const next=records.find(r=>r.timeMs<event.time);
+          history.insertBefore(li,next?history.querySelector('[data-record="'+next.ruleId+'-'+next.timeMs+'"]'):null);
+        }
+        const total = records.length + result.history.length;
+        historyEmpty.hidden = total > 0;
+        $('#history-heading').textContent = '触发记录 · ' + total + ' 条';
+      } catch (e) { historyError.textContent = '指标记录不可用 · '+String(e); }
     } catch (failure) { historyError.textContent = String(failure); }
   }
 
@@ -381,6 +400,7 @@ import { pricePoller } from './alert-prices.mjs';
   window.__TAURI__.event.listen('record-activation', acceptActivation).then(acceptActivation)
     .catch(failure => { historyError.textContent = String(failure); });
   document.addEventListener('visibilitychange', refreshOpenDialogs);
+  window.__TAURI__.event.listen('indicator-events', () => { if (historyDialog.open) refreshHistory(); });
   window.__TAURI__.event.listen('alerts-changed', refreshOpenDialogs)
     .catch((failure) => { error.textContent = String(failure); });
 })();

@@ -65,7 +65,7 @@ await withDesktop(exe,profile,env,async app=>{
   assert.equal(await session(),id+1);
   console.log({resumed});
   await app.stopCounts();
-  const identity='com.cryptocointool.chartqa';
+  const identity=process.env.TICK_CHART_ID || 'com.cryptocointool.chartqa';
   const notifications=windows('notifications',identity);
   for (const record of records){
     const uri=identity+'://record/'+record.ruleId+'/'+record.timeMs;

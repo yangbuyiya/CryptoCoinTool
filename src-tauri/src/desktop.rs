@@ -154,7 +154,7 @@ pub fn update_summary(app: &AppHandle, summary: &str) -> tauri::Result<()> {
     Ok(())
 }
 
-pub type RecordKey = (u64, u64);
+pub type RecordKey = (serde_json::Value, u64);
 
 #[derive(Default)]
 pub struct Activation(std::sync::Mutex<Option<RecordKey>>);
@@ -163,7 +163,12 @@ pub fn queue_activation(app: &AppHandle, args: impl IntoIterator<Item = String>)
     let prefix = format!("{}://record/", app.config().identifier);
     let record = args.into_iter().find_map(|arg| {
         let (id, time) = arg.strip_prefix(&prefix)?.split_once('/')?;
-        Some((id.parse::<u64>().ok()?, time.parse::<u64>().ok()?))
+        let key = if let Some(i) = id.strip_prefix('i') {
+            serde_json::json!(format!("i{}", i.parse::<u64>().ok()?))
+        } else {
+            serde_json::json!(id.parse::<u64>().ok()?)
+        };
+        Some((key, time.parse::<u64>().ok()?))
     });
     if let Some(key) = record {
         if let Some(state) = app.try_state::<Activation>() {
@@ -254,11 +259,56 @@ pub fn notify(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Res
 }
 
 #[cfg(windows)]
-fn notify_toast(
-    app: &AppHandle,
-    record: &crypto_coin_tool::store::Trigger,
-) -> Result<(), String> {
+fn notify_toast(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Result<(), String> {
     use crypto_coin_tool::quotes::format_price;
+    let body = format!(
+        "触发价 {} {}{}",
+        format_price(record.price),
+        record.pair.quote,
+        if record.recovered {
+            " · 恢复后检测到"
+        } else {
+            ""
+        }
+    );
+    show_toast(
+        app,
+        &record.rule_id.to_string(),
+        record.time_ms,
+        &trigger_title(record),
+        &body,
+    )
+}
+pub fn notify_indicator(
+    app: &AppHandle,
+    id: u64,
+    time: u64,
+    title: &str,
+    body: &str,
+) -> Result<(), String> {
+    #[cfg(windows)]
+    return show_toast(app, &format!("i{id}"), time, title, body);
+    #[cfg(not(windows))]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = (id, time);
+        app.notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(windows)]
+fn show_toast(
+    app: &AppHandle,
+    group: &str,
+    time: u64,
+    title: &str,
+    body: &str,
+) -> Result<(), String> {
     use windows::{
         core::HSTRING,
         Data::Xml::Dom::XmlDocument,
@@ -274,18 +324,9 @@ fn notify_toast(
         return Err("模拟 Windows 通知提交失败".into());
     }
     let id = &app.config().identifier;
-    let uri = format!("{id}://record/{}/{}", record.rule_id, record.time_ms);
-    let title = xml_text(&trigger_title(record));
-    let price = xml_text(&format!(
-        "触发价 {} {}{}",
-        format_price(record.price),
-        record.pair.quote,
-        if record.recovered {
-            " · 恢复后检测到"
-        } else {
-            ""
-        }
-    ));
+    let uri = format!("{id}://record/{group}/{time}");
+    let title = xml_text(title);
+    let price = xml_text(body);
     let xml = format!(
         r#"<toast activationType="protocol" launch="{uri}"><visual><binding template="ToastGeneric"><text>{title}</text><text>{price}</text></binding></visual><actions><action activationType="protocol" content="查看触发记录" arguments="{uri}"/></actions></toast>"#
     );
@@ -302,8 +343,8 @@ fn notify_toast(
         }
         let toast = ToastNotification::CreateToastNotification(&doc)?;
         // Distinct identities keep two tiers from the same quote independently actionable.
-        toast.SetGroup(&HSTRING::from(format!("{:x}", record.rule_id)))?;
-        toast.SetTag(&HSTRING::from(format!("{:x}", record.time_ms)))?;
+        toast.SetGroup(&HSTRING::from(group))?;
+        toast.SetTag(&HSTRING::from(format!("{time:x}")))?;
         notifier.Show(&toast)?;
         Ok(true)
     };
@@ -317,10 +358,7 @@ fn notify_toast(
 /// 非 Windows 平台走 Tauri 通知插件（macOS 使用系统 UNUserNotification）。
 /// 已知限制：点击通知只会激活应用，不携带 `identifier://record/` 深链参数。
 #[cfg(not(windows))]
-fn notify_system(
-    app: &AppHandle,
-    record: &crypto_coin_tool::store::Trigger,
-) -> Result<(), String> {
+fn notify_system(app: &AppHandle, record: &crypto_coin_tool::store::Trigger) -> Result<(), String> {
     use crypto_coin_tool::quotes::format_price;
     use tauri_plugin_notification::NotificationExt;
     let title = trigger_title(record);

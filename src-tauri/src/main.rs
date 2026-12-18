@@ -23,6 +23,7 @@ mod chart_files;
 mod chart_indicators;
 mod chart_stream;
 mod desktop;
+mod indicator_alerts;
 #[cfg(windows)]
 mod taskbar_preview;
 mod updates;
@@ -121,9 +122,10 @@ async fn preview_rule(
     } else {
         Some(market.perpetual_snapshot(&key).await?)
     };
-    let met = quote.as_ref().zip(target).is_some_and(|(q, target)| {
-        alerts::matches(comparison, target, q, market::now_ms())
-    });
+    let met = quote
+        .as_ref()
+        .zip(target)
+        .is_some_and(|(q, target)| alerts::matches(comparison, target, q, market::now_ms()));
     Ok(serde_json::json!({
         "price": quote.map(|q| quotes::format_price(q.price)),
         "met": met,
@@ -192,6 +194,7 @@ async fn search_pairs(
 
 #[tauri::command]
 async fn edit_watchlist(
+    app: tauri::AppHandle,
     market: tauri::State<'_, Arc<Market>>,
     store: tauri::State<'_, Mutex<Store>>,
     quote_refresh: tauri::State<'_, Arc<Notify>>,
@@ -206,7 +209,10 @@ async fn edit_watchlist(
     market.set_pairs(&store.config().watchlist);
     market.set_perpetuals(alerts::perpetual_keys(store.config()));
     quote_refresh.notify_one();
-    Ok(store.config().watchlist.clone())
+    let pairs = store.config().watchlist.clone();
+    drop(store);
+    indicator_alerts::schedule(&app);
+    Ok(pairs)
 }
 
 #[tauri::command]
@@ -299,11 +305,14 @@ fn demo_quote(
 #[cfg(debug_assertions)]
 #[tauri::command]
 fn demo_trend_feed(
+    app: tauri::AppHandle,
     market: tauri::State<'_, Arc<Market>>,
     outage: bool,
     clock_ms: Option<u64>,
 ) -> Result<(), String> {
-    market.set_demo_trend_feed(outage, clock_ms)
+    market.set_demo_trend_feed(outage, clock_ms)?;
+    indicator_alerts::schedule(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -332,10 +341,7 @@ fn demo_chart_state(window: tauri::WebviewWindow, restore: bool) -> Result<Optio
 }
 
 #[tauri::command]
-fn set_presentation(
-    app: tauri::AppHandle,
-    presentation: Presentation,
-) -> Result<(), String> {
+fn set_presentation(app: tauri::AppHandle, presentation: Presentation) -> Result<(), String> {
     widget_window::switch_presentation(&app, presentation)
 }
 
@@ -368,9 +374,8 @@ fn handle_quote(
         }) {
             return Ok(());
         }
-        let records = store.edit(|config| {
-            Ok(alerts::record_matches(config, quote, now, recovered, None))
-        })?;
+        let records =
+            store.edit(|config| Ok(alerts::record_matches(config, quote, now, recovered, None)))?;
         market.set_perpetuals(alerts::perpetual_keys(store.config()));
         records
     };
@@ -480,8 +485,7 @@ fn publish_quotes(app: tauri::AppHandle, quote_refresh: Arc<Notify>) {
             if hidden && previous_minimized != Some(true) {
                 app.state::<chart_stream::ChartStream>().stop();
             }
-            if previous_minimized != Some(hidden)
-                && window.emit("trend-minimized", hidden).is_ok()
+            if previous_minimized != Some(hidden) && window.emit("trend-minimized", hidden).is_ok()
             {
                 previous_minimized = Some(hidden);
             }
@@ -547,6 +551,7 @@ fn main() {
                 .map(|_| settings.with_file_name("okx-account"))
                 .unwrap_or(account_dir);
             app.manage(chart_files::Files::new(&settings));
+            app.manage(indicator_alerts::Service::new(&settings));
             app.manage(chart_indicators::Cache::default());
             let store = Store::open(settings)?;
             let demo =
@@ -586,6 +591,7 @@ fn main() {
             let quote_refresh = Arc::new(Notify::new());
             app.manage(quote_refresh.clone());
             publish_quotes(app.handle().clone(), quote_refresh);
+            indicator_alerts::schedule(app.handle());
             #[cfg(debug_assertions)]
             if acceptance && demo {
                 acceptance::start(app, app.state::<Arc<Market>>().inner().clone());
@@ -612,6 +618,8 @@ fn main() {
             chart_history,
             chart_files::chart_file,
             chart_indicators::chart_calculate,
+            indicator_alerts::indicator_edit,
+            indicator_alerts::indicator_list,
             chart_layers,
             chart_stream::chart_subscription,
             market_source,

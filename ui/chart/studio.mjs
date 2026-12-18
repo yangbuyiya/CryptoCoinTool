@@ -6,6 +6,7 @@ import {paneRenderer} from './renderers/pane.mjs';
 import {loadDaily,loadPrefix} from './market-daily.mjs';
 import {createAccountOverlay} from './account/index.mjs';
 import {createDrawings} from './drawings/index.mjs';
+import {createConditions} from './conditions.mjs';
 
 export function createStudio({root,canvas,svg,label,redraw}){
   const invoke=window.__TAURI__.core.invoke;
@@ -15,6 +16,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
   const inspect=document.querySelector('#chart-inspect');
   const drawing=createDrawings({root,canvas,popup,redraw,invoke,svg});
   const account=createAccountOverlay({root,redraw});
+  const conditions=createConditions({popup,invoke,panel});
   const main=svg(canvas,'g',{'clip-path':'url(#structure-clip)','data-indicator-lines':''});
   const pane=svg(canvas,'g',{'data-indicator-pane':''});
   let active=[],selected,ctx,paneRead,info=[],point;
@@ -37,7 +39,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
   const readings=index=>readValues(active,index,ctx.view.source==='okxLast'?'张':'基础币',ctx.bars);
   function prepare(context){
     if(ctx?.bars!==context.bars)point=null;
-    ctx=context;
+    ctx=context;conditions.update(context);
     active=engine.sync({...ctx,items:panel.items});
     selected=panel.sync(ctx,active);
     const custom=active.find(r=>r.key==='macd');

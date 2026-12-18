@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 import {withDesktop,until} from './session.mjs';
 import {windows} from './trend-check.mjs';
 
-const exe=resolve('src-tauri/target/debug/tick-chart-qa.exe');
+const exe=resolve(process.argv[2] || 'src-tauri/target/debug/tick-chart-qa.exe');
 const profile=await mkdtemp(join(tmpdir(),'tick-origins-'));
 const settings=join(profile,'settings.json');
 const pair={exchange:'binance',base:'ETH',quote:'USDT',symbol:'ETHUSDT'};
@@ -51,7 +51,7 @@ await withDesktop(exe,profile,env,async app=>{
   await quote(app,106);
   const history=await app.invoke('alert_history');
   assert.equal(history.length,2);
-  const identity='com.cryptocointool.chartqa';
+  const identity=process.env.TICK_CHART_ID || 'com.cryptocointool.chartqa';
   for(const row of history){
     const rule=initial.find(r=>r.id===row.ruleId);
     assert.deepEqual(row.origin,rule.origin);

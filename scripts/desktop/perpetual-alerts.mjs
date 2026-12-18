@@ -1,5 +1,6 @@
 // Windows 调试版验收。测试只使用临时配置和模拟行情，不需要账户。
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -109,6 +110,50 @@ async function check({ click, input, evaluate, invoke, command }) {
   assert.equal((await invoke('list_rules', {symbol:binance.symbol})).length, 0);
 }
 
+async function indicators({invoke,evaluate}){
+  const hour=3600000,base=Math.floor(Date.now()/hour)*hour;
+  const advance=(n,outage=false)=>invoke('demo_trend_feed',{clockMs:base+n*hour+10000,outage});
+  const list=()=>invoke('indicator_list');
+  const create=(symbol,owner)=>invoke('indicator_edit',{action:'save',id:0,revision:0,
+    condition:{symbol,owner,kind:'ma',version:1,params:{fast:1,slow:2},up:true,interval:'1h'}});
+  await advance(0);
+  await invoke('demo_quote',{symbol:binance.symbol,price:'70000',stale:false});
+  await invoke('edit_rule',{edit:{type:'add',symbol:binance.symbol,target:'60000',kind:'buy'}});
+  await create(mark,okx.symbol);await create(last,okx.symbol);
+  await create(mark,binance.symbol);
+  const initial=await list();
+  assert.equal(initial.rules.length,3);
+  assert.ok(initial.rules.every(r=>r.active&&r.close===base));
+  assert.equal(await invoke('demo_chart_state',{restore:false}),null);
+  await invoke('demo_quote',{symbol:mark,price:'1',stale:false});
+  assert.deepEqual((await list()).history,[]);
+  for(const type of ['remove','add'])await invoke('edit_watchlist',{edit:{type,symbol:binance.symbol}});
+  const detached=(await list()).rules.find(r=>r.condition.owner===binance.symbol);
+  assert.equal(detached.active,false);
+  await advance(40,true);
+  await until(async()=> (await list()).rules[0].status.includes('中断'),'断流退避');
+  await advance(40);
+  await until(async()=> (await list()).history.filter(r=>r.delivery==='通知失败').length===2,'补齐标记价和成交价，保存通知失败记录');
+  const {history}=await list();
+  assert.ok(history.every(r=>r.recovered&&r.time>base&&r.time<=base+40*hour));
+  assert.deepEqual(history.map(r=>r.condition.symbol).sort(),[last,mark]);
+  assert.equal((await invoke('alert_history')).length,3);
+  await advance(41);
+  assert.equal((await list()).history.length,2);
+  const first=history[0];
+  const id=process.env.TICK_CHART_ID;
+  if(id){
+    execFileSync(exe,[id+'://record/i'+first.id+'/'+first.time],{windowsHide:true,timeout:10000,env:{...process.env,...env}});
+    await until(()=>evaluate("document.querySelector('#history [aria-current=true]')?.dataset.record==='i"+first.id+"-"+first.time+"'"),'指标通知定位');
+  }
+  await invoke('indicator_edit',{action:'enable',id:detached.id,revision:detached.revision});
+  const newer=(await list()).rules.find(r=>r.id===detached.id);
+  assert.equal(newer.close,base+41*hour);
+  await assert.rejects(invoke('indicator_edit',{action:'delete',id:detached.id,revision:detached.revision}));
+  await invoke('indicator_edit',{action:'delete',id:newer.id,revision:newer.revision});
+  assert.equal((await list()).rules.length,2);
+}
+
 try {
   const original = JSON.stringify({
     version:3, watchlist:[binance,okx], rules:[], history:[], nextRuleId:1, window:{},
@@ -131,7 +176,12 @@ try {
     assert.equal(trigger.side,'long');
     assert.equal(trigger.price,'69000');
   });
-  console.log('永续多空切换、标记价与最新价隔离、即时触发确认、过期恢复和重启验证通过');
+  await withDesktop(exe,profile,env,indicators);
+  await withDesktop(exe,profile,env,async({invoke})=>{
+    const data=await invoke('indicator_list');
+    assert.equal(data.history.length,2);assert.ok(data.rules.every(r=>!r.active));
+  });
+  console.log('永续多空、标记价与最新价隔离、即时触发确认、指标收盘、过期恢复和重启验证通过');
 } finally {
   await rm(profile, {recursive:true, force:true, maxRetries:5});
 }
