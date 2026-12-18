@@ -1,3 +1,5 @@
+import {drawProfile,profileSummary} from './profile.mjs';
+
 const colors={support:'var(--down)',resistance:'var(--up)',upper:'var(--up)',lower:'var(--down)',middle:'var(--slow)',pivot:'var(--fast)',k:'var(--fast)',d:'var(--slow)',j:'#b87fee'};
 const dash={swing:'',channel:'5 3',zone:'2 2',trend:'9 3 2 3',pivot:'6 5'};
 const names={support:'撑',resistance:'压',supportInner:'内撑',resistanceInner:'内压',lower:'下轨',upper:'上轨',middle:'中轨',pivot:'P'};
@@ -41,8 +43,7 @@ export function readValues(rows,index,unit,bars){
     const title=spec.name+(params.period?'('+params.period+')':'');
     if(!output){parts.push(title+' '+(error||'计算中'));continue;}
     if(spec.viewport){
-      const bin=output.profile[output.poc];
-      parts.push('VPVR '+params.bins+' 档 · 估算 '+(bin?'最大量 '+fmt(bin.volume)+' '+unit+' @ '+fmt(bin.low)+'–'+fmt(bin.high):'—'));continue;
+      parts.push(profileSummary(output,unit));continue;
     }
     if(index>=bars.length){parts.push(title+' 待收盘');continue;}
     const entries=Object.entries(output.series).filter(([,line])=>line[index]!=null);
@@ -94,17 +95,9 @@ function drawZone(group,svg,series,geom){
     if(d)svg(group,'path',{d,fill:colors[side],opacity:.18});
   }
 }
-export function drawMain(group,svg,row,geom,span){
-  const {output,item:{spec}}=row,{x,y,right,reserve}=geom;
-  if(spec.viewport){
-    const max=Math.max(...output.profile.map(b=>b.volume),1e-15);
-    for(const [i,bin] of output.profile.entries()){
-      const width=bin.volume/max*(right-reserve)*.24;
-      svg(group,'rect',{x:right-reserve-width,y:y(bin.high),width,height:Math.max(1,y(bin.low)-y(bin.high)-.5),
-        fill:i===output.poc?'var(--slow)':'var(--fast)',opacity:i===output.poc?.55:.21});
-    }
-    return;
-  }
+export function drawMain(group,svg,row,geom,span,unit){
+  const {output,item:{spec}}=row,{x,y}=geom;
+  if(spec.viewport)return drawProfile(group,svg,output,geom,unit);
   const sliced=Object.fromEntries(Object.entries(output.series).map(([key,line])=>[key,line.slice(span.start,span.end)]));
   if(spec.id==='zone')drawZone(group,svg,sliced,geom);
   for(const [key,values] of Object.entries(sliced)){

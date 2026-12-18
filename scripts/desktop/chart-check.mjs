@@ -111,6 +111,7 @@ await withDesktop(exe,profile,env,async app=>{
   assert.equal(await app.evaluate("document.querySelector('#chart-back').hidden"),true);
   const hover=async(x,y)=>app.command('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
   await hover(160,186);
+  await until(()=>app.evaluate("!document.querySelector('#chart-readout em')"),'悬浮帧更新历史 OHLC');
   const reading=await text('#chart-readout');
   assert.doesNotMatch(reading,/形成中/);
   assert.match(await graphText(),/DIF -?\d/);

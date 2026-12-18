@@ -115,6 +115,28 @@ async function check(app,restart){
     for(const k of ['pivot','ma1','ema2','supertrend','boll','vpvr','vwap'])await exists('[data-indicator-line='+k+']');
     await exists('[data-indicator-pane] path');
     await click('#chart-out');await delay(300);await shot('combined');
+    await exists('[data-vpvr-label]');
+    const bin=await evaluate(`(()=>{
+      const bars=[...document.querySelectorAll('[data-vpvr-bin]')];
+      const peak=bars.reduce((a,b)=>a.width.baseVal.value>=b.width.baseVal.value?a:b);
+      const bounds=peak.getBoundingClientRect();
+      return {x:bounds.right-12,y:bounds.top+bounds.height/2};
+    })()`);
+    await command('Input.dispatchMouseEvent',{type:'mouseMoved',...bin});
+    await exists('#chart-hover [data-vpvr-tip]');
+    assert.match(await evaluate("document.querySelector('#chart-hover [data-vpvr-tip]').textContent"),/估算量.*ETH.*%/);
+    assert.equal(await evaluate("document.querySelector('svg [data-vpvr-tip]')"),null);
+    await shot('vpvr-hover');
+    await click('#chart-layers summary');await click('#chart-layers [name=hover]');await escape();
+    await command('Input.dispatchMouseEvent',{type:'mouseMoved',...bin});
+    await exists('svg [data-vpvr-tip]');
+    assert.match(await evaluate("document.querySelector('svg [data-vpvr-tip]').textContent"),/估算量.*ETH.*%/);
+    assert.equal(await evaluate("document.querySelector('#chart-hover').hidden"),true);
+    await click('#chart-inspect');
+    assert.equal(await evaluate("document.querySelectorAll('.vpvr-details tbody tr').length"),24);
+    assert.equal(await evaluate("document.querySelectorAll('.vpvr-details .vpvr-peak').length"),1);
+    assert.equal(await evaluate("document.querySelector('[data-vpvr-tip]')"),null);
+    await escape();
     await click('#chart-conditions');await click('.condition-panel nav button:nth-child(2)');
     await click('#condition-save');
     await exists('[data-condition-id]');

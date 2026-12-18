@@ -1,0 +1,33 @@
+#chart-hover {
+  position:absolute; left:0; top:0; z-index:3; pointer-events:none; user-select:none;
+  box-sizing:border-box; overflow:hidden; padding:9px 12px; border-radius:9px;
+  border:1px solid color-mix(in srgb,var(--edge) 75%,var(--text));
+  box-shadow:0 5px 18px #0002,0 2px 5px #0001;
+  background:color-mix(in srgb,var(--raised) 97%,transparent);
+  color:var(--text); font:11px/18px var(--mono); font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+#chart-hover.compact {padding:5px 8px; font-size:10px; line-height:15px}
+#chart-hover b {font-weight:550; text-align:right}
+#chart-hover span,#chart-hover time {color:var(--muted); flex:none}
+#chart-hover time {display:block}
+#chart-hover > div:not(.hover-ohlc,.hover-extra,.hover-more),
+#chart-hover .hover-ohlc > div {display:flex; justify-content:space-between; align-items:baseline; gap:5px}
+#chart-hover .hover-price {padding-bottom:3px}
+#chart-hover .hover-price b {flex:1; color:var(--link); font-size:1.45em; font-weight:650; letter-spacing:-.4px}
+#chart-hover .hover-price span:first-child {color:var(--link); font-weight:600}
+#chart-hover [data-side=support] span,#chart-hover [data-tone=down] b:first-of-type {color:var(--down)}
+#chart-hover [data-side=resistance] span,#chart-hover [data-tone=up] b:first-of-type {color:var(--up)}
+#chart-hover .hover-market span {color:var(--text)}
+#chart-hover .hover-market b {color:var(--link)}
+#chart-hover .hover-ohlc {display:grid;grid-template-columns:1fr 1fr;column-gap:14px}
+#chart-hover .hover-change {flex-wrap:wrap; row-gap:0 !important}
+#chart-hover .hover-change > div {display:flex; gap:5px; white-space:nowrap}
+#chart-hover .hover-extra,#chart-hover .hover-level + .hover-market,#chart-hover .hover-price + .hover-market {
+  padding-top:4px; margin-top:3px; border-top:1px solid var(--edge);
+}
+#chart-hover .hover-extra:not(:has(> :not([hidden]))) {display:none}
+#chart-hover .hover-extra b {color:var(--link)}
+#chart-hover .hover-more {color:var(--link); text-align:right}
+#chart-content:has(#chart-layers[open],.chart-popup:not([hidden]),.account-chart-card:not([hidden]),
+  #chart-fib[aria-pressed=true],#chart-plot svg:is(.dragging,.fib-dragging,.fib-handle)) #chart-hover {display:none}

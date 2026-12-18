@@ -4,10 +4,13 @@ import {indicatorPanel} from './indicators/panel.mjs';
 import {createGuide} from './guide/index.mjs';
 import {drawMain,readValues,describeLevels,priceLimits} from './renderers/series.mjs';
 import {paneRenderer} from './renderers/pane.mjs';
+import {appendProfile,volumeUnit} from './renderers/profile.mjs';
 import {loadDaily,loadPrefix} from './market-daily.mjs';
 import {createAccountOverlay} from './account/index.mjs';
 import {createDrawings} from './drawings/index.mjs';
 import {createConditions} from './conditions.mjs';
+import {createHover} from './hover/index.mjs';
+import {prefs} from './derivatives/preferences.mjs';
 
 export function createStudio({root,canvas,svg,label,redraw}){
   const invoke=window.__TAURI__.core.invoke;
@@ -16,15 +19,18 @@ export function createStudio({root,canvas,svg,label,redraw}){
   const guide=createGuide(popup,()=>panel.items);
   const panel=indicatorPanel({popup,guide,invoke,redraw,retry:engine.retry});
   const inspect=document.querySelector('#chart-inspect');
+  // H uses the plot as its return target when the indicator readout is hidden.
+  canvas.setAttribute('tabindex','-1');
   const drawing=createDrawings({root,canvas,popup,redraw,invoke,svg});
   const account=createAccountOverlay({root,redraw});
   const conditions=createConditions({popup,invoke,panel});
+  const hover=createHover({root,canvas,prefs,extras:()=>[]});
   const main=svg(canvas,'g',{'clip-path':'url(#structure-clip)','data-indicator-lines':''});
   const pane=svg(canvas,'g',{'data-indicator-pane':''});
-  let active=[],selected,ctx,paneRead,info=[],point;
+  let active=[],selected,ctx,paneRead,profileRead,info=[],point;
   inspect.setAttribute('role','button');
   inspect.setAttribute('aria-expanded','false');
-  inspect.title='展开读数与撑压确认时间';
+  inspect.title='展开指标读数、量价分布明细与撑压确认时间';
   inspect.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();inspect.click();}};
   inspect.onclick=()=>{
     const index=point?.bars===ctx.bars?point.index:ctx.index;
@@ -33,12 +39,14 @@ export function createStudio({root,canvas,svg,label,redraw}){
     const time=new Date(bar.time*1000).toISOString().slice(0,16).replace('T',' ');
     popup.open(inspect,time+' UTC · 已收盘 K 线',panel=>{
       const body=element('div');
+      const profile=active.find(row=>row.key==='vpvr')?.output;
+      if(profile)appendProfile(body,profile,volumeUnit(ctx.view));
       for(const value of readings(index))body.append(element('article',value));
       for(const text of describeLevels(active,index,ctx.bars))body.append(element('small',text));
       panel.append(body);
     });
   };
-  const readings=index=>readValues(active,index,ctx.view.source==='okxLast'?'张':'基础币',ctx.bars);
+  const readings=index=>readValues(active,index,volumeUnit(ctx.view),ctx.bars);
   function prepare(context){
     if(ctx?.bars!==context.bars)point=null;
     ctx=context;conditions.update(context);
@@ -54,8 +62,8 @@ export function createStudio({root,canvas,svg,label,redraw}){
     return {extra:!!selected,values,macdTitle,limits:priceLimits(active,ctx)};
   }
   function paint(geom,rows){
-    paneRead=null;main.replaceChildren();pane.replaceChildren();
-    if(!geom){account.hide();drawing.hide();inspect.hidden=true;return;}
+    paneRead=profileRead=null;main.replaceChildren();pane.replaceChildren();
+    if(!geom){hover.hide();account.hide();drawing.hide();inspect.hidden=true;return;}
     const args={view:ctx.view,geom,rows,history:ctx.history};
     for(const row of active){
       const {spec}=row.item;
@@ -63,14 +71,17 @@ export function createStudio({root,canvas,svg,label,redraw}){
         if(row.key===selected)paneRead=paneRenderer({group:pane,svg,label,geom,span:ctx.span,row});
         else if(!spec.pane&&!spec.legacy&&row.output){
           const group=svg(main,'g',{'data-indicator-line':row.key});
-          (spec.render||drawMain)(group,svg,row,geom,ctx.span);
+          const read=(spec.render||drawMain)(group,svg,row,geom,ctx.span,volumeUnit(ctx.view));
+          if(spec.viewport)profileRead=read;
         }
       }catch{row.error='绘制失败';row.output=null;}
     }
     try{drawing.draw(args);}catch{drawing.hide();}
     try{account.draw(args);}catch{account.hide();}
+    hover.paint(geom,rows,ctx,active);
   }
-  function read(i,latest){
+  function read(i,latest,x,y){
+    hover.read(i,latest,x,y,profileRead);
     const lastClosed=latest&&ctx.span.start+i>=ctx.bars.length;
     paneRead?.(i-Number(lastClosed));
     ctx.index=ctx.span.start+i-Number(lastClosed);
@@ -80,8 +91,10 @@ export function createStudio({root,canvas,svg,label,redraw}){
     inspect.textContent=(lastClosed?'上根收盘 · ':'')+info.join('　');
   }
   function hide(){
-    popup.dismiss(false);drawing.hide();account.hide();engine.clear();active=[];paneRead=null;
+    hover.hide();
+    popup.dismiss(false);drawing.hide();account.hide();engine.clear();active=[];paneRead=profileRead=null;
     inspect.hidden=true;point=null;main.replaceChildren();pane.replaceChildren();
   }
-  return {prepare,paint,read,hide,dismiss:()=>account.dismiss?.()||popup.back()||popup.dismiss()||drawing.dismiss()};
+  return {prepare,paint,read,hide,inspectHover:()=>hover.inspect(popup,inspect.hidden?canvas:inspect),
+    dismiss:()=>account.dismiss?.()||popup.back()||popup.dismiss()||drawing.dismiss()};
 }

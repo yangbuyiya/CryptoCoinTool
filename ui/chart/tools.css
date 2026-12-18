@@ -38,4 +38,12 @@
 .chart-popup .condition-form select {flex:1}
 .chart-popup .condition-form button:first-of-type {color:var(--link)}
 .chart-popup .condition-actions {justify-content:flex-end;margin-top:6px}
+.vpvr-details {padding-top:10px}
+.vpvr-details table {margin-top:6px;width:100%;border-collapse:collapse;font:11px var(--mono);text-align:right}
+.vpvr-details th,.vpvr-details td {padding:5px 3px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.vpvr-details th {position:sticky;top:0;background:var(--raised);color:var(--muted)}
+.vpvr-details tr>:first-child {text-align:left}
+.vpvr-details .vpvr-peak {background:var(--link-surface)}
+.vpvr-details .vpvr-peak b {margin-right:5px;color:var(--amber)}
+.vpvr-details tbody tr:hover {background:var(--button-hover)}
 @media(max-width:700px){#chart-tools{padding-inline:7px;gap:4px}.chart-tools{gap:4px}}

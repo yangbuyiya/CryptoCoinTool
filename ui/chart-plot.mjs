@@ -6,6 +6,7 @@ import {groupRules,alertLabels} from './chart-alerts.mjs';
 import {chartWindow,zoomAt} from './chart-viewport.mjs';
 import {levelsFor,createLabels} from './chart-levels.mjs';
 import {createStudio} from './chart/studio.mjs';
+import {barAt} from './chart/hover/model.mjs';
 
 const ns='http://www.w3.org/2000/svg';
 const tone=b=>b.close>b.open?'up':b.close<b.open?'down':'muted';
@@ -161,7 +162,7 @@ export function createPlot(root,activate,visible) {
   function move(end){
     const index=Math.max(span.end-span.start,Math.min(series.length,end));
     seek(index);
-    hover=null;
+    clearPointer();
     draw(current,options,true);
     if(anchor!==null && span.start===0 && !pager.state?.error) pager.older(current);
   }
@@ -174,7 +175,7 @@ export function createPlot(root,activate,visible) {
   }
   function reset(){
     pager.reset();
-    anchor=null; countOverride=undefined; hover=null; drag=null;
+    anchor=null; countOverride=undefined; clearPointer(); drag=null;
     if(current) draw(current,options,true);
   }
   document.querySelector('#chart-reset').onclick=reset;
@@ -188,6 +189,7 @@ export function createPlot(root,activate,visible) {
   },{passive:false});
   canvas.onpointerdown=e=>{
     if(!geom||e.button!==0)return;
+    clearPointer();read();
     canvas.setPointerCapture(e.pointerId);
     drag={x:e.clientX,end:span.end,step:geom.step};
     canvas.classList.add('dragging');
@@ -256,6 +258,9 @@ export function createPlot(root,activate,visible) {
     label(last,right+4,at+3,price.price,'white');
   }
   function read(){
+    if(frame!=null)cancelAnimationFrame(frame);
+    frame=null;
+    hover=barAt(geom,rows.length,hoverX,hoverY);
     cursor.replaceChildren();legend.replaceChildren();readout.replaceChildren();
     signalNote.hidden=!rows.length || !turns.has(hover);
     if(!signalNote.hidden)signalNote.textContent=turns.get(hover);
@@ -263,9 +268,12 @@ export function createPlot(root,activate,visible) {
     const {x,vol,macd,main,bottom,right}=geom;
     const i=hover==null?rows.length-1:Math.min(rows.length-1,hover);
     const b=rows[i], m=values[i];
-    studio.read(i,hover==null);
+    studio.read(i,hover==null,hoverX,hoverY);
+    if(hover!=null||hoverX!=null&&hoverX>=0&&hoverX<right&&hoverY>=0&&hoverY<main){
+      const vertical=hover==null?'':'M'+x(i)+' 0V'+bottom+' ';
+      path(cursor,vertical+'M0 '+hoverY+'H'+right,'var(--muted)',{'stroke-dasharray':'3 3'});
+    }
     if(hover!=null){
-      path(cursor,'M'+x(i)+' 0V'+bottom+' M0 '+hoverY+'H'+right,'var(--muted)',{'stroke-dasharray':'3 3'});
       const at=Math.min(right-78,Math.max(0,x(i)-39));
       svg(cursor,'rect',{x:at,y:bottom,width:78,height:20,fill:'var(--edge)',rx:3});
       label(cursor,at+5,bottom+14,utc(b.time),'var(--text)');
@@ -287,7 +295,11 @@ export function createPlot(root,activate,visible) {
       }
     }
   }
-  let hoverY=0;
+  let hoverX,hoverY,frame,client;
+  function clearPointer(){
+    if(frame!=null)cancelAnimationFrame(frame);
+    frame=hoverX=hoverY=hover=client=null;
+  }
   canvas.onpointermove=e=>{
     if(!geom || !rows.length)return;
     if(drag){
@@ -295,15 +307,16 @@ export function createPlot(root,activate,visible) {
       if(span.end!==drag.end-delta)move(drag.end-delta);
       return;
     }
-    const i=Math.round((e.offsetX-9)/geom.step-.5);
-    hover=i<0||i>=rows.length||e.offsetY>geom.bottom?null:i;
-    hoverY=e.offsetY;read();
+    hoverX=e.offsetX;hoverY=e.offsetY;
+    client={x:e.clientX,y:e.clientY};
+    if(frame==null)frame=requestAnimationFrame(read);
   };
-  canvas.onpointerleave=()=>{hover=null;read();};
+  canvas.onpointerleave=()=>{clearPointer();read();};
   function draw(view,layers,force=false){
     options=layers;
     const switching=view.symbol!==current?.symbol || view.interval!==current?.interval || view.ownerSymbol!==current?.ownerSymbol;
     if(switching){
+      clearPointer();
       studio.hide();
       pager.reset();
       hover=drag=anchor=null; countOverride=manual=undefined;
@@ -334,16 +347,22 @@ export function createPlot(root,activate,visible) {
     macdTitle=display.macdTitle;
     canvas.setAttribute('visibility',rows.length?'visible':'hidden');
     const tags=plan(view);
-    if(!rows.length){geom=null;studio.paint(null,[]);labels([]);drawAlerts([]);read();return;}
+    if(!rows.length){geom=null;clearPointer();studio.paint(null,[]);labels([]);drawAlerts([]);read();return;}
     const groups=options.alerts && anchor===null?groupRules(view.symbol,rules):[];
     const reserve=tags.length?Math.max(168,...tags.map(t=>(t.range?.map(priceText).join(' – ')??'').length*6.3+38)):0;
     geom=layout(root.clientWidth,root.clientHeight,rows,{...layers,extra:display.extra},reserve,
       [...display.limits,...groups.map(g=>g.price),...tags.flatMap(t=>[t.price,...(t.range??[])])]);
     drawAlerts(groups);
     drawGrid();drawStructures(analysis);drawSeries();drawPrice();drawLevels(tags);drawTurns(analysis);
-    studio.paint(geom,rows);read();
+    studio.paint(geom,rows);
+    if(client){
+      const rect=canvas.getBoundingClientRect();
+      hoverX=client.x-rect.left;hoverY=client.y-rect.top;
+    }
+    read();
   }
-  return {draw,dismiss:studio.dismiss,hide(){
+  return {draw,dismiss:studio.dismiss,inspectHover:studio.inspectHover,hide(){
+    clearPointer();
     studio.hide();
     if(pager.state?.busy)pager.restore({...pager.state,busy:false});
     drag=null;
@@ -353,7 +372,7 @@ export function createPlot(root,activate,visible) {
   },position:()=>({anchor,countOverride,page:pager.state && {...pager.state,busy:false}}),restore:position=>{
     pager.restore(position.page);
     ({anchor,countOverride}=position);
-    hover=drag=null;
+    clearPointer();drag=null;
     if(current)draw(current,options,true);
   }};
 }

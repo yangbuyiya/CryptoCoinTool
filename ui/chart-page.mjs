@@ -4,6 +4,7 @@ import {createPlot} from './chart-plot.mjs';
 import {alertDraft} from './trend-view.mjs';
 import {intervals,shiftTime} from './interval.mjs';
 import {spotSource} from './exchange.mjs';
+import {prefs as chartPrefs} from './chart/derivatives/preferences.mjs';
 import {allowedLayers,createMarketStores,layerAvailability,marketPicker,updateMarketPicker} from './chart/market.mjs';
 
 const panel=document.querySelector('#chart-content');
@@ -51,6 +52,15 @@ const preferences=native.core.invoke('chart_layers').then(prefs=>{
     $(key)?.setAttribute('aria-pressed',String(layers[key]));
     row.append(box,name);menu.lastChild.append(row);
   }
+  const row=document.createElement('label'),box=document.createElement('input');
+  box.type='checkbox';box.name='hover';
+  box.onchange=()=>chartPrefs.setHover(box.checked);
+  row.append(box,'K 线悬浮卡');menu.lastChild.append(row);
+  function syncHover(){
+    box.checked=chartPrefs.hover;box.disabled=!chartPrefs.ready;
+    row.title=chartPrefs.warning||'移动鼠标查看指针价与当根行情';
+  }
+  syncHover();chartPrefs.subscribe(syncHover);
 });
 document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.open=false;});
 const dialog=panel.closest('dialog');
@@ -82,6 +92,8 @@ dialog.addEventListener('cancel',dismissChartLayer);
 // A second consecutive dialog cancel may be non-cancelable in WebView2.
 dialog.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.defaultPrevented)dismissChartLayer(e);
+  if(e.code==='KeyH'&&!e.defaultPrevented&&!e.repeat&&!e.isComposing&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&
+    !e.target.matches('input,textarea,select')&&!e.target.isContentEditable&&visible()&&plot.inspectHover())e.preventDefault();
 });
 function clearFocus(){
   normal=restorePosition=null;dialog.removeAttribute('data-focus');$('focus').textContent='专注';

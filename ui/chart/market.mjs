@@ -73,6 +73,7 @@ export function allowedLayers(layers,view){
 export function layerAvailability(view,menu,volume,layers){
   const spot=view.source==='spot';
   for(const input of menu.querySelectorAll('input')){
+    if(input.name==='hover')continue;
     const reason=input.name==='volume'&&!view.hasVolume?'标记价没有成交量':
       !spot&&!['volume','macd'].includes(input.name)?'仅在现货看板显示':'';
     input.disabled=Boolean(reason);

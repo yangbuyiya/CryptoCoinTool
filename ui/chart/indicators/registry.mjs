@@ -27,7 +27,7 @@ export const definitions=[
   {id:'atr',name:'ATR',group:'副图',pane:true,params:{period:14},note:'真实波幅的 Wilder 均值'},
   {id:'volume',name:'成交量',group:'量能',volume:true,legacy:true,note:'现货为基础币，永续成交量为合约张数'},
   {id:'vwap',name:'日内 VWAP',group:'量能',volume:true,prefix:true,note:'典型价按量加权，每日 UTC 0 点重置'},
-  {id:'vpvr',name:'量价分布 VPVR',group:'量能',volume:true,viewport:true,params:{bins:24},note:'按可见已收盘 K 线估算，亮色标出最大量价档'},
+  {id:'vpvr',name:'量价分布 VPVR',group:'量能',volume:true,viewport:true,params:{bins:24},note:'悬停横条看估算成交量和占比，点工具栏读数查看全部价档'},
 ];
 export function register(items){
   const registry=new Map();
