@@ -3,6 +3,7 @@ pub mod candles;
 pub mod chart_data;
 pub mod indicators;
 pub mod interval;
+pub mod liquidation_model;
 pub mod market;
 pub mod okx;
 pub mod quotes;
