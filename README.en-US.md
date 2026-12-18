@@ -183,6 +183,10 @@ Before changing accounts, uninstalling or downgrading, select 管理连接 → �
 
 Open the candlestick dashboard from either exchange. Use the [market selector](docs/chart-market.md) to switch between spot and OKX USDT perpetual mark or last prices. Mark prices have no volume. Return to spot to restore the original trend layers.
 
+Hover over a candle to compare the cursor price, support and resistance levels, OHLC and volume in [one card](docs/chart-hover.md). Press H for details or turn the card off in Layers.
+
+On OKX perpetual charts, open Indicators → Contracts (指标 → 合约) to enable [liquidation events, a long/short breakdown, open interest, account ratio, funding rates or a liquidation heatmap](docs/chart-derivatives.md). Each tool starts off and uses public data without an API key. The event feed is a sample. The [local heatmap](docs/chart-heatmap.md) estimates relative intensity from open interest and mark prices. Compare bands within the same time column only.
+
 Open Indicators (指标) to independently toggle and reset horizontal pivot levels, rolling channels, support and resistance zones, and projected trend lines. You can combine them with previous-day pivots, Supertrend, MA, EMA, Bollinger bands, RSI, KDJ, ATR, MACD, intraday VWAP and estimated visible-range volume profiles. The original volume and MACD shortcuts remain linked. Settings are saved locally.
 
 Use the book icon (看图指南) on the right of the chart toolbar to search by name or purpose. The question mark next to each indicator opens its illustrated guide with examples and notes on the current settings.

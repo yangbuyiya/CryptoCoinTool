@@ -184,6 +184,10 @@ cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol live_
 
 ## K 线看板（Windows）
 
+移动鼠标，在[悬浮卡](docs/chart-hover.md)中对照指针价、附近的支撑或压力价、当根行情和量价分布。按 H 展开明细，可在「图层」关闭卡片。
+
+切到 OKX 永续最新价或标记价，进入「指标 → 合约」，可分别打开[实时爆仓、多空爆仓分布、持仓量、多空人数比、资金费率和清算热力图](docs/chart-derivatives.md)。六项默认关闭，无需 API Key。爆仓只统计收到的公开样本。[热力图](docs/chart-heatmap.md)按公开持仓量和标记价在本机估算，强度仅在同一时间列内可比。
+
 在「指标」里可以分别开启**自动水平线、动态撑压线、撑压区域、趋势撑压线**，调整参数或单项重置。另有昨日枢轴位、超级趋势、MA、EMA、布林带、RSI、KDJ、ATR、VWAP 和 VPVR。原 MACD 与成交量的开关联动。详见[指标参数](docs/chart-math.md)和[操作与收盘提醒](docs/chart-indicators.md)。
 
 初次使用可以从工具栏右侧的「看图指南」进入，按名称或用途搜索。每个指标旁的问号都能直接打开对应的图解、示例和调参说明。
