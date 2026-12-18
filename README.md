@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/yangbuyiya/CryptoCoinTool@main/docs/promo/TICK-96s-1080p60.mp4">
+  <a href="https://htmlpreview.github.io/?https://github.com/yangbuyiya/CryptoCoinTool/blob/main/docs/promo/watch.html">
     <img src="docs/promo/TICK-cover.png" width="800" alt="刻度 TICK 宣传片封面，一眼行情，洞察趋势"><br>
     <strong>▶ 观看完整宣传片</strong>
   </a> · 1 分 36 秒 · <a href="docs/promo/TICK-96s-1080p60.mp4">MP4 文件（1080p 60 帧）</a>

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://cdn.jsdelivr.net/gh/yangbuyiya/CryptoCoinTool@main/docs/promo/TICK-96s-1080p60.mp4">
+  <a href="https://htmlpreview.github.io/?https://github.com/yangbuyiya/CryptoCoinTool/blob/main/docs/promo/watch.html">
     <img src="docs/promo/TICK-cover.png" width="800" alt="TICK video cover showing a candlestick chart with trend lines and price zones"><br>
     <strong>▶ Watch the full video</strong>
   </a> · 1 min 36 sec · Chinese · <a href="docs/promo/TICK-96s-1080p60.mp4">MP4 file (1080p, 60 fps)</a>
