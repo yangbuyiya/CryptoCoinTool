@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import {registry,restore} from '../../ui/chart/indicators/registry.mjs';
 import {topics,groups,findTopics,parameters} from '../../ui/chart/guide/catalog.mjs';
 
+test('合约说明可跨组检索，公开读数和私人账户分列',()=>{
+  const entries=findTopics('合约');
+  assert.deepEqual(entries.map(t=>t.id),['events','distribution','oi','ratio','funding','heatmap']);
+  for(const word of ['清算热力图','本地估算','同列相对强度']){
+    assert.ok(findTopics('工具',word).some(t=>t.id==='heatmap'));
+  }
+  assert.equal(findTopics('合约','持仓')[0].id,'account');
+  assert.equal(findTopics('工具','持仓量')[0].id,'oi');
+  assert.equal(findTopics('工具','多空人数比')[0].id,'ratio');
+});
+
 test('指南覆盖每个指标开关，同类均线共用一份说明',()=>{
   for(const {id,group,key} of registry.values()){
     const topic=topics.get(id);

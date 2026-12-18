@@ -11,6 +11,7 @@ import {createDrawings} from './drawings/index.mjs';
 import {createConditions} from './conditions.mjs';
 import {createHover} from './hover/index.mjs';
 import {prefs} from './derivatives/preferences.mjs';
+import {createDerivatives} from './derivatives/index.mjs';
 
 export function createStudio({root,canvas,svg,label,redraw}){
   const invoke=window.__TAURI__.core.invoke;
@@ -23,8 +24,9 @@ export function createStudio({root,canvas,svg,label,redraw}){
   canvas.setAttribute('tabindex','-1');
   const drawing=createDrawings({root,canvas,popup,redraw,invoke,svg});
   const account=createAccountOverlay({root,redraw});
+  const derivatives=createDerivatives({root,popup,invoke,prefs});
   const conditions=createConditions({popup,invoke,panel});
-  const hover=createHover({root,canvas,prefs,extras:()=>[]});
+  const hover=createHover({root,canvas,prefs,extras:point=>derivatives.hover(point)});
   const main=svg(canvas,'g',{'clip-path':'url(#structure-clip)','data-indicator-lines':''});
   const pane=svg(canvas,'g',{'data-indicator-pane':''});
   let active=[],selected,ctx,paneRead,profileRead,info=[],point;
@@ -63,7 +65,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
   }
   function paint(geom,rows){
     paneRead=profileRead=null;main.replaceChildren();pane.replaceChildren();
-    if(!geom){hover.hide();account.hide();drawing.hide();inspect.hidden=true;return;}
+    if(!geom){hover.hide();derivatives.hide();account.hide();drawing.hide();inspect.hidden=true;return;}
     const args={view:ctx.view,geom,rows,history:ctx.history};
     for(const row of active){
       const {spec}=row.item;
@@ -78,6 +80,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
     }
     try{drawing.draw(args);}catch{drawing.hide();}
     try{account.draw(args);}catch{account.hide();}
+    derivatives.paint(args);
     hover.paint(geom,rows,ctx,active);
   }
   function read(i,latest,x,y){
@@ -92,6 +95,7 @@ export function createStudio({root,canvas,svg,label,redraw}){
   }
   function hide(){
     hover.hide();
+    derivatives.hide();
     popup.dismiss(false);drawing.hide();account.hide();engine.clear();active=[];paneRead=profileRead=null;
     inspect.hidden=true;point=null;main.replaceChildren();pane.replaceChildren();
   }

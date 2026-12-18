@@ -1,8 +1,9 @@
 import {registry,rangeOf} from '../indicators/registry.mjs';
 import {lessons} from './lessons.mjs';
 import {tools} from './tools.mjs';
+import {contractLessons} from '../derivatives/lessons.mjs';
 
-export const groups=['撑压线','主图','副图','量能','工具'];
+export const groups=['撑压线','主图','副图','量能','工具','合约'];
 const aliases={
   swing:'水平支撑 压力位 前高 前低 swing',channel:'通道 唐奇安 channel',
   zone:'支撑区 压力带 zone',trend:'斜线 趋势线 trendline',pivot:'pivot',
@@ -17,6 +18,7 @@ for(const spec of registry.values()){
   topics.get(id).keys.push(key);
 }
 for(const [id,tool] of Object.entries(tools))topics.set(id,{id,group:'工具',keys:[],...tool});
+for(const [id,lesson] of Object.entries(contractLessons))topics.set(id,{id,group:'合约',keys:[],...lesson});
 
 const normalize=text=>text.toLowerCase().replace(/\s+/g,'');
 export function findTopics(group,query=''){
@@ -25,6 +27,7 @@ export function findTopics(group,query=''){
   if(!term)return all.filter(t=>t.group===group);
   const matches=t=>normalize(t).includes(term);
   const score=t=>{
+    if(aliases[t.id]?.split(' ').some(alias=>normalize(alias)===term))return 4;
     if(matches(t.title)||t.keys.some(k=>matches(registry.get(k).name)))return 3;
     if(matches([t.group,t.purpose,aliases[t.id],t.group==='撑压线'?'支撑 阻力 压力':''].join('|')))return 2;
     return Number(matches(t.meaning+'|'+t.tuning));

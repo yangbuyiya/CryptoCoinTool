@@ -1,5 +1,6 @@
 import {restore,rangeOf,validate,unavailable,enabled} from './registry.mjs';
 import {element,button,fileStore} from '../controls.mjs';
+import {contractPanel} from '../derivatives/panel.mjs';
 
 export function indicatorPanel({popup,guide,invoke,redraw,retry}){
   const trigger=document.querySelector('#chart-indicators');
@@ -94,21 +95,23 @@ export function indicatorPanel({popup,guide,invoke,redraw,retry}){
     line.append(focus,reload,reset);update();box.dataset.indicatorRow=key;
     box.append(line,label,fields,error);return box;
   }
-  let tab='撑压线',content;
+  let tab='撑压线',content,disposeContract;
   function show(){
+    disposeContract?.();disposeContract=null;
     controls.clear();content.replaceChildren(msg);content.scrollTop=0;
-    if(!ready){if(!warning)msg.textContent='读取参数中…';return;}
     const tabs=element('nav');content.append(tabs);
-    for(const group of ['撑压线','主图','副图','量能']){
+    for(const group of ['撑压线','主图','副图','量能','合约']){
       const b=button(group,()=>{tab=group;show();content.querySelector('[aria-pressed=true]')?.focus();});
       b.setAttribute('aria-pressed',String(group===tab));tabs.append(b);
     }
+    if(tab==='合约'){msg.remove();disposeContract=contractPanel(content,guide,view);return;}
+    if(!ready){if(!warning)msg.textContent='读取参数中…';return;}
     for(const item of items.values())if(item.spec.group===tab)content.append(row(item));
     refresh();
   }
   trigger.onclick=()=>popup.open(trigger,'技术指标',panel=>{
     content=element('div',null,'indicator-panel');panel.append(content);show();
-    return ()=>{controls.clear();msg.remove();content=null;};
+    return ()=>{disposeContract?.();disposeContract=null;controls.clear();msg.remove();content=null;};
   });
   load();
   return {sync,get items(){return items;}};

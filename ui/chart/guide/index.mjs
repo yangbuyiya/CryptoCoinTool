@@ -1,6 +1,8 @@
 import {button,element} from '../controls.mjs';
 import {topics,groups,findTopics,parameters} from './catalog.mjs';
 import {diagram} from './diagrams.mjs';
+import {summary} from '../derivatives/settings.mjs';
+import {prefs} from '../derivatives/preferences.mjs';
 
 const paths={
   book:'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20 M5 12.5l2-3 2 1.5 M15 12l2-2 2 1 1-3',
@@ -16,6 +18,7 @@ function icon(key){
   return svg;
 }
 const introductions={
+  合约:'OKX 永续专用。公开爆仓描述已发生的样本，热力图展示本地估算的相对强度，均无需连接账户。',
   撑压线:'下跌时，留意价格曾在哪里止跌，这叫支撑。上涨时，留意价格曾在哪里回落，这叫阻力。',
   主图:'直接叠在蜡烛上，比较价格、趋势和波动范围。MA 和 EMA 各有三条线，可分别调周期。',
   副图:'在蜡烛下方看动量或波动。MACD 独立显示，RSI、KDJ 和 ATR 可在工具栏切换。',
@@ -48,7 +51,7 @@ export function createGuide(popup,getItems){
   const trigger=document.querySelector('#chart-guide');
   trigger.prepend(icon('book'));
   function show(origin,topic,key){
-    const values=parameters(topic,getItems(),key);
+    const values=topic.group==='合约'?summary(topic.id,prefs.items[topic.id].params):parameters(topic,getItems(),key);
     popup.detail(origin,topic.title,detail(topic,values));
   }
   function helpButton(spec){

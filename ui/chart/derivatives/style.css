@@ -1,0 +1,25 @@
+.contract-pref summary {cursor:pointer;color:var(--link);font-size:11px;padding-top:5px}
+.contract-fields {display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;padding:8px 0 2px}
+.contract-fields label {font-size:11px;justify-content:space-between;color:var(--muted)}
+.contract-fields fieldset {display:flex;flex-wrap:wrap;grid-column:1/-1;gap:8px;border:1px solid var(--line);
+  min-width:0;padding:8px;border-radius:6px}
+.contract-fields legend {font-size:11px}
+#derivatives-bar {display:flex;align-items:center;gap:4px;flex:none;padding:1px 10px 4px;min-width:0}
+#derivatives-bar button {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font:11px/20px var(--mono);color:var(--text);padding:0 5px;background:var(--surface);
+  border:1px solid var(--line);border-radius:5px}
+#derivatives-bar button:hover,#derivatives-bar button[aria-expanded=true] {color:var(--link);border-color:var(--link)}
+#derivatives-bar .invalid {color:var(--amber)}
+#derivatives-bar button[data-contract-detail=heatmap] {flex-shrink:0;color:var(--link)}
+.contract-map {position:absolute;inset:0;width:100%;pointer-events:none}
+.chart-popup .contract-detail nav {gap:4px}
+.chart-popup .contract-detail nav button {padding-inline:3px;white-space:nowrap}
+.contract-detail h4 {margin:8px 0 4px;font-size:12px;color:var(--text);font-weight:600}
+.contract-detail article {font:11px/1.6 var(--mono);font-variant-numeric:tabular-nums}
+.contract-detail [data-side=long] {color:#ec6075}
+.contract-detail [data-side=short] {color:var(--link)}
+.sample-meter span {flex:1;font-size:10px;padding:3px 0;border-radius:3px;
+  background:linear-gradient(90deg,color-mix(in srgb,currentColor 12%,transparent) var(--portion),transparent var(--portion))}
+.contract-curve {width:100%;display:block;background:var(--surface);border-radius:6px}
+.chart-popup .guide-home nav {gap:3px}
+.chart-popup .guide-home nav button {padding-inline:3px}
