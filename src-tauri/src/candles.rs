@@ -10,23 +10,23 @@ const LIMIT: i32 = 800;
 const OKX_PAGE: i32 = 300;
 const INVALID: &str = "K 线格式或价格无效";
 
-#[derive(Debug, PartialEq, Serialize)]
-pub struct Candle {
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Candle<V = f64> {
     pub time: u64, // UTC opening time in seconds for the trend engine
     pub open: f64,
     pub high: f64,
     pub low: f64,
     pub close: f64,
-    pub volume: f64,
+    pub volume: V,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct HourlyHistory {
+pub struct HourlyHistory<V = f64> {
     pub symbol: String,
     pub server_time_ms: u64,
     pub closed_at_ms: u64, // exclusive end of the last closed interval
-    pub candles: Vec<Candle>,
+    pub candles: Vec<Candle<V>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gap_before_ms: Option<u64>,
 }
@@ -113,82 +113,102 @@ pub(crate) async fn fetch_okx(
     interval: Interval,
     before: Option<u64>,
 ) -> Result<HourlyHistory, String> {
-    #[derive(Deserialize)]
-    struct OkxTime {
-        ts: String,
-    }
-    let server_time_ms = okx::get::<OkxTime>(client, "/public/time", &[])
-        .await?
-        .first()
-        .and_then(|clock| clock.ts.parse().ok())
-        .ok_or("OKX 交易所时间无效")?;
-    let (start, end) = bounds(server_time_ms, after, interval, before)?;
-    let path = if before.is_some() {
-        "/market/history-candles"
-    } else {
-        "/market/candles"
-    };
-    let mut bars = BTreeMap::new();
-    // OKX "after" requests candles older than the given opening time. Each
-    // page starts strictly before the oldest open returned by the last page.
-    let mut cursor = end;
-    while cursor > start {
-        let limit = okx_page_size(interval, start, cursor);
-        let rows = okx::get::<Vec<Value>>(
-            client,
-            path,
-            &[
-                ("instId", symbol),
-                ("bar", interval.okx_bar()),
-                ("after", &cursor.to_string()),
-                ("limit", &limit.to_string()),
-            ],
-        )
-        .await?;
-        if rows.is_empty() {
-            break;
+    TRADES.fetch(client, symbol, after, interval, before).await
+}
+
+pub(crate) struct OkxSeries<V> {
+    pub latest: &'static str,
+    pub history: &'static str,
+    pub limit: i32,
+    pub decode: fn(&[Value], Interval) -> Result<(Candle<V>, bool), &'static str>,
+}
+
+const TRADES: OkxSeries<f64> = OkxSeries {
+    latest: "/market/candles",
+    history: "/market/history-candles",
+    limit: OKX_PAGE,
+    decode: decode_okx_candle,
+};
+
+impl<V: PartialEq> OkxSeries<V> {
+    pub(crate) async fn fetch(
+        &self,
+        client: &reqwest::Client,
+        symbol: &str,
+        after: Option<u64>,
+        interval: Interval,
+        before: Option<u64>,
+    ) -> Result<HourlyHistory<V>, String> {
+        let server_time_ms = okx::server_time(client).await?;
+        let (start, end) = bounds(server_time_ms, after, interval, before)?;
+        let path = if before.is_some() {
+            self.history
+        } else {
+            self.latest
+        };
+        let mut bars = BTreeMap::new();
+        // OKX "after" requests candles older than the given opening time. Each
+        // page starts strictly before the oldest open returned by the last page.
+        let mut cursor = end;
+        while cursor > start {
+            let limit = okx_page_size(interval, start, cursor).min(self.limit);
+            let rows = okx::get::<Vec<Value>>(
+                client,
+                path,
+                &[
+                    ("instId", symbol),
+                    ("bar", interval.okx_bar()),
+                    ("after", &cursor.to_string()),
+                    ("limit", &limit.to_string()),
+                ],
+            )
+            .await?;
+            if rows.is_empty() {
+                break;
+            }
+            cursor = self.append(&mut bars, &rows, interval, start, cursor)?;
+            if rows.len() < limit as usize {
+                break;
+            }
         }
-        cursor = append_okx_page(&mut bars, &rows, interval, start, cursor)?;
-        if rows.len() < limit as usize {
-            break;
-        }
+        let (candles, gap_before_ms) = normalize_bars(bars, after, before, start, end, interval)?;
+        Ok(HourlyHistory {
+            symbol: symbol.into(),
+            server_time_ms,
+            closed_at_ms: end,
+            candles,
+            gap_before_ms,
+        })
     }
-    let (candles, gap_before_ms) = normalize_bars(bars, after, before, start, end, interval)?;
-    Ok(HourlyHistory {
-        symbol: symbol.into(),
-        server_time_ms,
-        closed_at_ms: end,
-        candles,
-        gap_before_ms,
-    })
+
+    pub(crate) fn append(
+        &self,
+        bars: &mut BTreeMap<u64, Candle<V>>,
+        rows: &[Vec<Value>],
+        interval: Interval,
+        start: u64,
+        cursor: u64,
+    ) -> Result<u64, String> {
+        let mut oldest = cursor;
+        for row in rows {
+            let (bar, closed) = (self.decode)(row, interval)?;
+            let at = bar.time * 1000;
+            oldest = oldest.min(at);
+            if closed && at >= start && (at < cursor || bars.contains_key(&at)) {
+                insert_bar(bars, at, bar)?;
+            }
+        }
+        if oldest >= cursor {
+            return Err("OKX 历史游标未前移".into());
+        }
+        Ok(oldest)
+    }
 }
 
 fn okx_page_size(interval: Interval, start: u64, cursor: u64) -> i32 {
     (1..OKX_PAGE)
         .find(|&n| interval.shift(cursor, -n).is_none_or(|at| at <= start))
         .unwrap_or(OKX_PAGE)
-}
-
-fn append_okx_page(
-    bars: &mut BTreeMap<u64, Candle>,
-    rows: &[Vec<Value>],
-    interval: Interval,
-    start: u64,
-    cursor: u64,
-) -> Result<u64, String> {
-    let mut oldest = cursor;
-    for row in rows {
-        let (bar, closed) = decode_okx_candle(row, interval)?;
-        let at = bar.time * 1000;
-        oldest = oldest.min(at);
-        if closed && at >= start && at < cursor {
-            insert_bar(bars, at, bar)?;
-        }
-    }
-    if oldest >= cursor {
-        return Err("OKX 历史游标未前移".into());
-    }
-    Ok(oldest)
 }
 
 /// REST and the business WebSocket both return [ts,o,h,l,c,vol,volCcy,volCcyQuote,confirm].
@@ -247,6 +267,16 @@ fn binance_bars(
 }
 
 fn parse_bar(row: &[Value], at: u64) -> Result<Candle, &'static str> {
+    let volume = row
+        .get(5)
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v >= 0.)
+        .ok_or(INVALID)?;
+    parse_ohlc(row, at, volume)
+}
+
+pub(crate) fn parse_ohlc<V>(row: &[Value], at: u64, volume: V) -> Result<Candle<V>, &'static str> {
     let number = |idx: usize| -> Result<f64, &str> {
         row.get(idx)
             .and_then(Value::as_str)
@@ -260,19 +290,19 @@ fn parse_bar(row: &[Value], at: u64) -> Result<Candle, &'static str> {
         high: number(2)?,
         low: number(3)?,
         close: number(4)?,
-        volume: number(5)?,
+        volume,
     };
-    if bar.low <= 0.0
-        || bar.low > bar.open.min(bar.close)
-        || bar.high < bar.open.max(bar.close)
-        || bar.volume < 0.0
-    {
+    if bar.low <= 0.0 || bar.low > bar.open.min(bar.close) || bar.high < bar.open.max(bar.close) {
         return Err(INVALID);
     }
     Ok(bar)
 }
 
-fn insert_bar(bars: &mut BTreeMap<u64, Candle>, at: u64, bar: Candle) -> Result<(), String> {
+fn insert_bar<V: PartialEq>(
+    bars: &mut BTreeMap<u64, Candle<V>>,
+    at: u64,
+    bar: Candle<V>,
+) -> Result<(), String> {
     if let Some(previous) = bars.get(&at) {
         if previous != &bar {
             return Err("同一收盘的 K 线数据冲突".into());
@@ -283,14 +313,14 @@ fn insert_bar(bars: &mut BTreeMap<u64, Candle>, at: u64, bar: Candle) -> Result<
     Ok(())
 }
 
-fn normalize_bars(
-    bars: BTreeMap<u64, Candle>,
+fn normalize_bars<V>(
+    bars: BTreeMap<u64, Candle<V>>,
     after: Option<u64>,
     before: Option<u64>,
     start: u64,
     end: u64,
     interval: Interval,
-) -> Result<(Vec<Candle>, Option<u64>), String> {
+) -> Result<(Vec<Candle<V>>, Option<u64>), String> {
     if start >= end || (before.is_some() && bars.is_empty()) {
         return Ok((Vec::new(), None));
     }
@@ -348,7 +378,9 @@ mod tests {
             let page: Vec<_> = (1..=count)
                 .map(|n| okx_row(cursor / HOUR - n as u64, "1"))
                 .collect();
-            cursor = append_okx_page(&mut bars, &page, interval, start, cursor).unwrap();
+            cursor = TRADES
+                .append(&mut bars, &page, interval, start, cursor)
+                .unwrap();
         }
         assert_eq!(cursor, start);
         let (bars, gap) = normalize_bars(bars, None, None, start, end, interval).unwrap();
@@ -371,11 +403,15 @@ mod tests {
         let start = 8 * HOUR;
         let page = [okx_row(10, "0"), okx_row(9, "1")];
         assert_eq!(
-            append_okx_page(&mut bars, &page, interval, start, end).unwrap(),
+            TRADES
+                .append(&mut bars, &page, interval, start, end)
+                .unwrap(),
             9 * HOUR
         );
         assert_eq!(bars.len(), 1);
-        assert!(append_okx_page(&mut bars, &page, interval, start, 9 * HOUR).is_err());
+        assert!(TRADES
+            .append(&mut bars, &page, interval, start, 9 * HOUR)
+            .is_err());
         assert!(normalize_bars(bars, None, None, start, end, interval).is_err());
         for (index, value) in [(0, "1"), (4, "NaN"), (5, "-1"), (8, "2")] {
             let mut bad = okx_row(10, "1");
@@ -383,7 +419,9 @@ mod tests {
             assert!(decode_okx_candle(&bad, interval).is_err());
         }
         let mut bars = BTreeMap::new();
-        append_okx_page(&mut bars, &[okx_row(10, "1")], interval, start, end).unwrap();
+        TRADES
+            .append(&mut bars, &[okx_row(10, "1")], interval, start, end)
+            .unwrap();
         let (_, gap) = normalize_bars(bars, Some(start), None, start, end, interval).unwrap();
         assert_eq!(gap, Some(10 * HOUR));
     }

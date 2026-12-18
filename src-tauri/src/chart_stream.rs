@@ -1,6 +1,7 @@
 //! The chart has a single cancellable stream. It never publishes a Quote.
 use crypto_coin_tool::{
     candles::decode_okx_candle,
+    chart_data::{decode_mark, MarketKey},
     interval::Interval,
     market::{now_ms, Market},
     okx,
@@ -29,7 +30,7 @@ struct Update {
     high: f64,
     low: f64,
     close: f64,
-    volume: f64,
+    volume: Option<f64>,
     closed: bool,
 }
 
@@ -72,30 +73,30 @@ fn decode_interval(frame: &str, symbol: &str, now: u64, interval: Interval) -> O
         high: n("h")?,
         low: n("l")?,
         close: n("c")?,
-        volume: n("v")?,
+        volume: Some(n("v")?),
     };
     (bar.low > 0.
         && bar.low <= bar.open.min(bar.close)
         && bar.high >= bar.open.max(bar.close)
-        && bar.volume >= 0.)
+        && bar.volume? >= 0.)
         .then_some(bar)
 }
 
-fn okx_subscription(symbol: &str, interval: Interval) -> Message {
+fn okx_subscription(key: MarketKey<'_>, interval: Interval) -> Message {
     Message::text(
         serde_json::json!({
             "op": "subscribe",
-            "args": [{"channel": format!("candle{}", interval.okx_bar()), "instId": symbol}]
+            "args": [{"channel":key.channel(interval), "instId":key.instrument()}]
         })
         .to_string(),
     )
 }
 
-fn decode_okx(frame: &str, symbol: &str, now: u64, interval: Interval) -> Option<Update> {
+fn decode_okx(frame: &str, key: MarketKey<'_>, now: u64, interval: Interval) -> Option<Update> {
     let frame: Value = serde_json::from_str(frame).ok()?;
     let arg = frame.get("arg")?;
-    if arg.get("instId")? != symbol
-        || arg.get("channel")?.as_str()? != format!("candle{}", interval.okx_bar())
+    if arg.get("instId")? != key.instrument()
+        || arg.get("channel")?.as_str()? != key.channel(interval)
     {
         return None;
     }
@@ -106,7 +107,12 @@ fn decode_okx(frame: &str, symbol: &str, now: u64, interval: Interval) -> Option
         .as_array()?
         .iter()
         .filter_map(|row| {
-            let (bar, closed) = decode_okx_candle(row.as_array()?, interval).ok()?;
+            let (bar, closed) = if key.mark() {
+                decode_mark(row.as_array()?, interval).ok()?
+            } else {
+                let (bar, closed) = decode_okx_candle(row.as_array()?, interval).ok()?;
+                (bar.into(), closed)
+            };
             let start = bar.time * 1000;
             let end = interval.shift(start, 1)?;
             if now < start
@@ -148,6 +154,7 @@ fn newer(old: Option<&Update>, next: &Update) -> bool {
 struct Active {
     session: u64,
     task: tauri::async_runtime::JoinHandle<()>,
+    cancel: tokio::sync::watch::Sender<()>,
 }
 impl Drop for Active {
     fn drop(&mut self) {
@@ -158,6 +165,31 @@ impl Drop for Active {
 #[derive(Default)]
 pub struct ChartStream(Mutex<Option<Active>>);
 impl ChartStream {
+    /// A superseded chart must not continue paging through REST history.
+    /// Independent callers without a window session keep their own lifetime.
+    pub async fn while_active<T>(
+        &self,
+        session: Option<u64>,
+        future: impl std::future::Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        let Some(session) = session else {
+            return future.await;
+        };
+        let mut cancel = self
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|a| a.session == session)
+            .map(|a| a.cancel.subscribe())
+            .ok_or("看板已切换")?;
+        tokio::select! {
+            biased;
+            _=cancel.changed()=> Err("看板已切换".into()),
+            result=future=>result,
+        }
+    }
+
     #[cfg(debug_assertions)]
     pub fn session(&self) -> Option<u64> {
         self.0.lock().unwrap().as_ref().map(|a| a.session)
@@ -187,6 +219,7 @@ pub fn chart_subscription(
     window: WebviewWindow,
     session: u64,
     symbol: Option<String>,
+    owner: Option<String>,
     interval: Option<Interval>,
 ) -> Result<(), String> {
     let stream = window.state::<ChartStream>();
@@ -195,36 +228,42 @@ pub fn chart_subscription(
         return Ok(());
     };
     let interval = interval.ok_or("缺少 K 线周期")?;
-    if !super::list_watchlist(window.state())
-        .iter()
-        .any(|p| p.symbol == symbol)
-    {
-        return Err("仅支持自选交易对及已开放的 K 线周期".into());
-    }
+    let owner = owner.unwrap_or_else(|| symbol.clone());
+    window.state::<Arc<Market>>().chart_key(&owner, &symbol)?;
     if window.is_minimized().unwrap_or(true) {
         return Err("看板已收起".into());
     }
-    let demo = window.state::<Arc<Market>>().is_demo();
     let mut current = stream.0.lock().unwrap();
     current.take();
-    let task = tauri::async_runtime::spawn(run(window.clone(), symbol, session, demo, interval));
-    *current = Some(Active { session, task });
+    let task = tauri::async_runtime::spawn(run(window.clone(), owner, symbol, session, interval));
+    *current = Some(Active {
+        session,
+        task,
+        cancel: tokio::sync::watch::channel(()).0,
+    });
     Ok(())
 }
 
-async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool, interval: Interval) {
+async fn run(
+    window: WebviewWindow,
+    owner: String,
+    symbol: String,
+    session: u64,
+    interval: Interval,
+) {
     let stream = window.state::<ChartStream>();
-    if demo {
-        let scale = if matches!(symbol.as_str(), "SHIBUSDT" | "SHIB-USDT") {
-            1e-7
-        } else {
-            1.
-        };
+    let market = window.state::<Arc<Market>>();
+    let Ok(key) = market.chart_key(&owner, &symbol) else {
+        return;
+    };
+    #[cfg(debug_assertions)]
+    if market.is_demo() {
+        if market.verify_chart(key).await.is_err() {
+            return;
+        }
+        let scale = key.demo_scale();
         loop {
-            #[cfg(debug_assertions)]
-            let now = window.state::<Arc<Market>>().demo_clock();
-            #[cfg(not(debug_assertions))]
-            let now = now_ms();
+            let now = market.demo_clock();
             let start = interval.floor(now).unwrap();
             let duration = interval.shift(start, 1).unwrap() - start;
             stream.publish(
@@ -237,14 +276,13 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool, in
                     close: 100.1 * scale,
                     high: 100.3 * scale,
                     low: 99.7 * scale,
-                    volume: 30. * (now - start) as f64 / duration as f64,
+                    volume: (!key.mark()).then_some(30. * (now - start) as f64 / duration as f64),
                     closed: false,
                 }),
             );
             sleep(Duration::from_secs(2)).await;
         }
     }
-    let exchange = Exchange::for_symbol(&symbol);
     let mut previous = None;
     let mut backoff = 1;
     loop {
@@ -255,9 +293,16 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool, in
                 backoff = 1;
             }
         };
-        match exchange {
-            Exchange::Okx => stream_okx(&symbol, interval, publish).await,
-            Exchange::Binance => stream_binance(&symbol, interval, publish).await,
+        if market.chart_key(&owner, &symbol).is_err() {
+            return;
+        }
+        if market.verify_chart(key).await.is_ok() {
+            match key {
+                MarketKey::Spot(Exchange::Binance, _) => {
+                    stream_binance(&symbol, interval, publish).await
+                }
+                _ => stream_okx(key, interval, publish).await,
+            }
         }
         stream.publish(&window, session, None);
         sleep(Duration::from_secs(backoff)).await;
@@ -265,19 +310,19 @@ async fn run(window: WebviewWindow, symbol: String, session: u64, demo: bool, in
     }
 }
 
-async fn stream_okx(symbol: &str, interval: Interval, mut publish: impl FnMut(Option<Update>)) {
+async fn stream_okx(
+    key: MarketKey<'_>,
+    interval: Interval,
+    mut publish: impl FnMut(Option<Update>),
+) {
     let Ok(mut socket) = okx::connect(okx::BUSINESS_WS).await else {
         return;
     };
-    if socket
-        .send(okx_subscription(symbol, interval))
-        .await
-        .is_err()
-    {
+    if socket.send(okx_subscription(key, interval)).await.is_err() {
         return;
     }
     while let Ok(Some(text)) = timeout(Duration::from_secs(45), okx::next_text(&mut socket)).await {
-        publish(decode_okx(&text, symbol, now_ms(), interval));
+        publish(decode_okx(&text, key, now_ms(), interval));
     }
 }
 
@@ -312,12 +357,14 @@ async fn stream_binance(symbol: &str, interval: Interval, mut publish: impl FnMu
 #[cfg(test)]
 mod tests {
     use super::*;
+    const BTC: MarketKey<'static> = MarketKey::Spot(Exchange::Okx, "BTC-USDT");
     #[test]
     fn late_cancellation_cannot_stop_the_next_session() {
         let stream = ChartStream::default();
         let worker = |session| Active {
             session,
             task: tauri::async_runtime::spawn(std::future::pending()),
+            cancel: tokio::sync::watch::channel(()).0,
         };
         stream.0.lock().unwrap().replace(worker(1));
         stream.0.lock().unwrap().replace(worker(2));
@@ -325,6 +372,25 @@ mod tests {
         assert_eq!(stream.0.lock().unwrap().as_ref().unwrap().session, 2);
         stream.cancel(2);
         assert!(stream.0.lock().unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn switching_session_stops_pending_pages_but_not_background_readers() {
+        let stream = ChartStream::default();
+        stream.0.lock().unwrap().replace(Active {
+            session: 9,
+            task: tauri::async_runtime::spawn(std::future::pending()),
+            cancel: tokio::sync::watch::channel(()).0,
+        });
+        assert!(stream.while_active(Some(7), async { Ok(1) }).await.is_err());
+        let request = stream.while_active::<usize>(Some(9), std::future::pending());
+        let cancel = async {
+            tokio::task::yield_now().await;
+            stream.stop();
+        };
+        let (result, ()) = tokio::join!(request, cancel);
+        assert!(result.is_err());
+        assert_eq!(stream.while_active(None, async { Ok(4) }).await.unwrap(), 4);
     }
 
     #[tokio::test]
@@ -350,19 +416,44 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "OKX public swap WebSocket"]
+    async fn live_okx_mark_and_last_candles() {
+        for key in [
+            MarketKey::OkxMark("BTC-USDT-SWAP"),
+            MarketKey::OkxLast("BTC-USDT-SWAP"),
+        ] {
+            timeout(Duration::from_secs(25), async {
+                let mut socket = okx::connect(okx::BUSINESS_WS).await.unwrap();
+                socket
+                    .send(okx_subscription(key, Interval::Hour))
+                    .await
+                    .unwrap();
+                let frame = okx::next_text(&mut socket)
+                    .await
+                    .expect("OKX 永续 K 线流提前关闭");
+                let bar = decode_okx(&frame, key, now_ms(), Interval::Hour)
+                    .expect("OKX 永续盘中数据无效");
+                assert!(bar.close > 0.);
+                assert_eq!(bar.volume.is_none(), key.mark());
+            })
+            .await
+            .unwrap();
+        }
+    }
+
+    #[tokio::test]
     #[ignore = "OKX business WebSocket"]
     async fn live_okx_candle() {
         timeout(Duration::from_secs(25), async {
             let mut socket = okx::connect(okx::BUSINESS_WS).await.unwrap();
             socket
-                .send(okx_subscription("BTC-USDT", Interval::Hour))
+                .send(okx_subscription(BTC, Interval::Hour))
                 .await
                 .unwrap();
             let frame = okx::next_text(&mut socket)
                 .await
                 .expect("OKX K 线流提前关闭");
-            let bar = decode_okx(&frame, "BTC-USDT", now_ms(), Interval::Hour)
-                .expect("有效 OKX 盘中蜡烛");
+            let bar = decode_okx(&frame, BTC, now_ms(), Interval::Hour).expect("有效 OKX 盘中蜡烛");
             assert!(bar.close > 0.);
         })
         .await
@@ -370,8 +461,43 @@ mod tests {
     }
 
     #[test]
+    fn mark_and_trade_streams_reject_wrong_channels_and_do_not_invent_volume() {
+        let data: Value =
+            serde_json::from_str(include_str!("../../scripts/fixtures/chart-okx-swap.json"))
+                .unwrap();
+        let id = "BTC-USDT-SWAP";
+        let mark = MarketKey::OkxMark(id);
+        let last = MarketKey::OkxLast(id);
+        let parse = |field: &str, key| {
+            decode_okx(&data[field].to_string(), key, 3 * HOUR + 2, Interval::Hour)
+        };
+        assert!(parse("mark", last).is_none());
+        assert!(parse("last", mark).is_none());
+        assert!(parse("last", BTC).is_none());
+        assert_eq!(parse("last", last).unwrap().volume, Some(80.));
+        let open = parse("mark", mark).unwrap();
+        assert_eq!(open.volume, None);
+        assert_eq!(open.close, 11.4);
+        assert!(!open.closed);
+        let next = Update {
+            high: 11.8,
+            event_ms: open.event_ms + 1,
+            ..open.clone()
+        };
+        assert!(newer(Some(&open), &next));
+        assert!(!newer(Some(&next), &open));
+        assert!(!newer(
+            Some(&next),
+            &Update {
+                event_ms: next.event_ms + 1,
+                ..open
+            }
+        ));
+    }
+
+    #[test]
     fn okx_stream_checks_channel_symbol_and_close_before_publishing() {
-        let request = okx_subscription("BTC-USDT", Interval::Week);
+        let request = okx_subscription(BTC, Interval::Week);
         let subscription: Value = serde_json::from_str(request.to_text().unwrap()).unwrap();
         assert_eq!(subscription["op"], "subscribe");
         assert_eq!(subscription["args"][0]["channel"], "candle1Wutc");
@@ -381,14 +507,19 @@ mod tests {
             "arg":{"instId":"BTC-USDT","channel":"candle1H"},
             "data":[[HOUR.to_string(),"10","12","8","11","30","320","320","0"]]
         });
-        let read =
-            |data: &Value, now| decode_okx(&data.to_string(), "BTC-USDT", now, Interval::Hour);
+        let read = |data: &Value, now| decode_okx(&data.to_string(), BTC, now, Interval::Hour);
         let forming = read(&frame, HOUR + 2000).unwrap();
         assert!(!forming.closed);
-        assert_eq!(forming.volume, 30.);
+        assert_eq!(forming.volume, Some(30.));
         assert_eq!(forming.time, 3600);
-        assert!(decode_okx(&frame.to_string(), "ETH-USDT", HOUR + 2000, Interval::Hour).is_none());
-        assert!(decode_okx(&frame.to_string(), "BTC-USDT", HOUR + 2000, Interval::Five).is_none());
+        assert!(decode_okx(
+            &frame.to_string(),
+            MarketKey::Spot(Exchange::Okx, "ETH-USDT"),
+            HOUR + 2000,
+            Interval::Hour
+        )
+        .is_none());
+        assert!(decode_okx(&frame.to_string(), BTC, HOUR + 2000, Interval::Five).is_none());
         assert!(read(&frame, HOUR - 1).is_none());
         assert!(read(&frame, 2 * HOUR).is_none());
         frame["data"][0][8] = Value::from("1");
@@ -431,7 +562,7 @@ mod tests {
     fn replaces_cumulative_volume_and_never_reopens_a_close() {
         let a = decode(&frame().to_string(), "ETHUSDT", HOUR + 2000).unwrap();
         let b = Update {
-            volume: 25.,
+            volume: Some(25.),
             event_ms: a.event_ms + 1,
             ..a.clone()
         };
@@ -462,7 +593,7 @@ mod tests {
             &Update {
                 time: 7200,
                 event_ms: 2 * HOUR + 1,
-                volume: 0.,
+                volume: Some(0.),
                 ..b
             }
         ));

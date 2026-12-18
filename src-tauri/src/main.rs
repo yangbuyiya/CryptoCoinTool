@@ -241,6 +241,25 @@ async fn hourly_history(
 }
 
 #[tauri::command]
+async fn chart_history(
+    stream: tauri::State<'_, chart_stream::ChartStream>,
+    session: Option<u64>,
+    market: tauri::State<'_, Arc<Market>>,
+    owner: String,
+    symbol: String,
+    after_close_ms: Option<u64>,
+    before_ms: Option<u64>,
+    interval: crypto_coin_tool::interval::Interval,
+) -> Result<crypto_coin_tool::chart_data::ChartHistory, String> {
+    stream
+        .while_active(
+            session,
+            market.chart_history(&owner, &symbol, after_close_ms, interval, before_ms),
+        )
+        .await
+}
+
+#[tauri::command]
 fn retry_quotes(market: tauri::State<'_, Arc<Market>>) {
     market.retry();
 }
@@ -584,6 +603,7 @@ fn main() {
             account::demo_account,
             list_watchlist,
             hourly_history,
+            chart_history,
             chart_layers,
             chart_stream::chart_subscription,
             market_source,

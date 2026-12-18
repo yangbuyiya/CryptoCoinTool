@@ -95,6 +95,18 @@ pub(crate) async fn get<T: DeserializeOwned>(
         .into_data()
 }
 
+pub(crate) async fn server_time(client: &reqwest::Client) -> Result<u64, String> {
+    #[derive(Deserialize)]
+    struct Clock {
+        ts: String,
+    }
+    get::<Clock>(client, "/public/time", &[])
+        .await?
+        .first()
+        .and_then(|clock| clock.ts.parse().ok())
+        .ok_or_else(|| "OKX 交易所时间无效".into())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Instrument {

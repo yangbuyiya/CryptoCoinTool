@@ -1,3 +1,4 @@
+use crate::chart_data::{self, ChartHistory, MarketKey};
 use crate::interval::Interval;
 use crate::okx;
 use crate::store::{Exchange, Pair};
@@ -123,6 +124,7 @@ pub fn now_ms() -> u64 {
 struct Subscription {
     revision: u64,
     symbols: Vec<String>,
+    pairs: Vec<Pair>,
 }
 
 // 每个交易所单独缓存目录、管理连接及订阅版本，修改一侧不会中断另一侧。
@@ -144,6 +146,7 @@ impl Feed {
 
 pub struct Market {
     http: reqwest::Client,
+    chart_catalog: chart_data::Catalog,
     binance: Feed,
     okx: Feed,
     quotes: Mutex<HashMap<String, Quote>>,
@@ -166,6 +169,7 @@ impl Market {
                 .connect_timeout(Duration::from_secs(5))
                 .timeout(Duration::from_secs(10))
                 .build()?,
+            chart_catalog: Default::default(),
             binance: Feed::new(),
             okx: Feed::new(),
             quotes: Mutex::new(HashMap::new()),
@@ -196,6 +200,80 @@ impl Market {
     ) -> Result<crate::candles::HourlyHistory, String> {
         self.history(symbol, after_close_ms, Interval::Hour, None)
             .await
+    }
+
+    pub fn chart_key<'a>(&self, owner: &str, symbol: &'a str) -> Result<MarketKey<'a>, String> {
+        let watch = self
+            .feed(Exchange::for_symbol(owner))
+            .subscriptions
+            .borrow();
+        let pair = watch
+            .pairs
+            .iter()
+            .find(|p| p.symbol == owner)
+            .ok_or("请先将交易对加入自选")?;
+        MarketKey::for_pair(pair, symbol)
+    }
+
+    pub async fn verify_chart(&self, key: MarketKey<'_>) -> Result<(), String> {
+        self.chart_catalog
+            .validate(&self.http, key, self.demo)
+            .await
+    }
+
+    pub async fn chart_history(
+        &self,
+        owner: &str,
+        symbol: &str,
+        after: Option<u64>,
+        interval: Interval,
+        before: Option<u64>,
+    ) -> Result<ChartHistory, String> {
+        let key = self.chart_key(owner, symbol)?;
+        if before.is_some() && after.is_some()
+            || before
+                .into_iter()
+                .chain(after)
+                .any(|t| !interval.valid_close(t))
+        {
+            return Err("历史游标无效".into());
+        }
+        if matches!(key, MarketKey::Spot(_, _)) {
+            return self
+                .history(owner, after, interval, before)
+                .await
+                .map(chart_data::with_volume);
+        }
+        self.verify_chart(key).await?;
+        #[cfg(debug_assertions)]
+        if self.demo {
+            let mut batch =
+                chart_data::with_volume(self.history(owner, after, interval, before).await?);
+            let scale =
+                key.demo_scale() / MarketKey::Spot(Exchange::for_symbol(owner), owner).demo_scale();
+            for bar in &mut batch.candles {
+                bar.open *= scale;
+                bar.high *= scale;
+                bar.low *= scale;
+                bar.close *= scale;
+                if key.mark() {
+                    bar.volume = None;
+                }
+            }
+            batch.symbol = symbol.into();
+            return Ok(batch);
+        }
+        let id = key.instrument();
+        let mut batch = if key.mark() {
+            chart_data::fetch_mark(&self.http, id, after, interval, before).await?
+        } else {
+            chart_data::with_volume(
+                crate::candles::fetch_okx(&self.http, id, after, interval, before).await?,
+            )
+        };
+        self.chart_key(owner, symbol)?;
+        batch.symbol = symbol.into();
+        Ok(batch)
     }
 
     pub async fn history(
@@ -362,6 +440,11 @@ impl Market {
                     }
                     current.revision += 1;
                     current.symbols = symbols;
+                    current.pairs = pairs
+                        .iter()
+                        .filter(|pair| pair.exchange == exchange)
+                        .cloned()
+                        .collect();
                     true
                 });
         }

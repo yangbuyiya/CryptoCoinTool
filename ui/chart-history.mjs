@@ -1,4 +1,5 @@
 import {shiftTime} from './interval.mjs';
+import {historyPage} from './chart/market-daily.mjs';
 
 // New pages are older than the cursor. Keep recent analysis outside this buffer.
 export function prependHistory(rows,page,interval,limit=2400){
@@ -15,7 +16,7 @@ export function prependHistory(rows,page,interval,limit=2400){
   }
   return {candles:candles.slice(0,limit),added:candles.length-rows.length,trimmed:candles.length>limit};
 }
-export function createPager({load,analyze,changed,visible}){
+export function createPager({load,analyze,changed,visible,call}){
   let state;
   function reset(){state=undefined;}
   async function older(view){
@@ -24,12 +25,14 @@ export function createPager({load,analyze,changed,visible}){
     const beforeMs=s.candles[0].time*1000;
     s.busy=true;s.error=null;changed();
     try{
-      const page=await load({symbol:view.symbol,interval:view.interval,beforeMs});
+      const page=view.source&&view.source!=='spot'
+        ?await historyPage(view,view.interval,beforeMs,call)
+        :await load({symbol:view.symbol,interval:view.interval,beforeMs});
       if(state!==s || !visible())return;
       if(page.symbol!==view.symbol || page.closedAtMs!==beforeMs)throw Error('历史页已变化');
       const next=prependHistory(s.candles,page.candles,view.interval);
       if(!next.added){s.end=true;return;}
-      const result=analyze(next.candles);
+      const result=view.source&&view.source!=='spot'?{macd:[]}:analyze(next.candles);
       Object.assign(s,{candles:next.candles,result,trimmed:s.trimmed||next.trimmed});
     }catch(e){s.error=String(e.message||e);}
     finally{ s.busy=false;if(state===s && visible())changed(); }
