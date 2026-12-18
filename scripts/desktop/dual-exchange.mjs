@@ -66,8 +66,53 @@ async function check({ click, input, evaluate, invoke }) {
     && document.querySelector('#chart-price').textContent === '${price}'
     && document.querySelectorAll('#chart-plot [data-time]').length > 20`, source + ' K 线');
   await chart('OKX', '65,125.67');
+  const swap=async (mark)=>{
+    const source=mark?'标记价':'合约最新价',price=mark?'110.11':'120.12';
+    await wait(`document.querySelector('#chart-source').textContent.includes('BTC-USDT-SWAP · ${source}')
+      && document.querySelector('#chart-price').textContent==='${price}'
+      && !!document.querySelector('#chart-readout em')
+      && document.querySelectorAll('#chart-plot [data-time]').length>20`,source);
+    assert.equal(await evaluate("document.querySelector('#chart-change').textContent"),'—');
+    assert.equal(await evaluate("document.querySelector('#chart-volume').disabled"),mark);
+    assert.equal(await evaluate("document.querySelector('#chart-layers input[name=plans]').disabled"),true);
+    assert.equal(await evaluate("document.querySelectorAll('#chart-plot [data-level],#chart-plot [data-turn],#chart-plot [data-structure]').length"),0);
+  };
+  const layers=await invoke('chart_layers');
+  const sample=await evaluate(`(async()=>{
+    const {analyzeHistory}=await import('./generated/trend-engine.mjs');
+    const {candles}=await window.__TAURI__.core.invoke('hourly_history',{symbol:'BTC-USDT',interval:'1h'});
+    const bars=candles.slice(-64);
+    return {bars,expected:analyzeHistory(bars).macd};
+  })()`);
+  for(const volume of [true,false]){
+    const result=await invoke('chart_calculate',{
+      series:'okx:'+(volume?'last':'mark')+':BTC-USDT-SWAP',interval:'1h',volume,
+      bars:sample.bars.map(b=>({...b,volume:volume?b.volume:null})),
+      daily:[],history:true,visible:[0,64],
+      requests:[{id:'macd',key:'macd',version:1,params:{fast:12,slow:26,signal:9}}]
+    });
+    assert.equal(sample.expected.length,64);
+    for(const [i,row] of sample.expected.entries())for(const key of ['dif','dea','hist']){
+      const value=result.macd.series[key][i];
+      assert.ok(Number.isFinite(value)&&Math.abs(value-row[key])<1e-10,'MACD 对照 '+key+' '+i);
+    }
+  }
+  await select('chart-market','okxMark');
+  await swap(true);
   await select('chart-pair', binance.symbol);
+  await wait("document.querySelector('#chart-market option[value=spot]').textContent.includes('Binance')",'币安自选关联相同永续');
+  await swap(true);
+  await click('#chart-focus');
+  await select('chart-market','okxLast');
+  await swap(false);
+  await click('#chart-focus');
+  await swap(true);
+  await select('chart-market','spot');
   await chart('Binance', '65,123.45');
+  assert.deepEqual(await invoke('chart_layers'),layers);
+  assert.equal(await invoke('market_source'),'okx');
+  assert.equal(await evaluate("document.querySelector('#chart-volume').disabled"),false);
+  assert.equal(await evaluate("document.querySelector('#chart-layers input[name=plans]').disabled"),false);
   await click('#trend-tab');
   await wait("document.querySelector('#trend-content small')?.textContent === 'Binance 现货 · USDT'", '切换后币安趋势');
   await click('#rule-dialog [data-close]');

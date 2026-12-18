@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path';
 import {withDesktop,until} from './session.mjs';
 
 
-const exe=resolve('src-tauri/target/debug/tick-chart-qa.exe');
+const exe=resolve(process.argv[2] || 'src-tauri/target/debug/tick-chart-qa.exe');
 const profile=await mkdtemp(join(tmpdir(),'tick-chart-'));
 const settings=join(profile,'settings.json');
 const config={version:2,watchlist:['BTC','ETH','SHIB'].map(base=>({exchange:'binance',base,symbol:base+'USDT',quote:'USDT'})),
@@ -26,6 +26,11 @@ await withDesktop(exe,profile,env,async app=>{
     await until(()=>app.evaluate('innerWidth===800'),'回到看板');
   };
   await open();await count(2);
+  await app.click('#chart-indicators');
+  await app.click('[data-indicator=channel]');
+  await app.click('#chart-indicators');
+  await wait('[data-indicator-line=channel] path');
+  await count(2);
   assert.equal(await app.evaluate("document.querySelector('.chart-alerts select').options.length"),3);
   await app.evaluate("(()=>{const s=document.querySelector('.chart-alerts select');s.value='2';s.dispatchEvent(new Event('change'))})()");
   await until(()=>app.evaluate('innerWidth===340'),'同价编辑器');

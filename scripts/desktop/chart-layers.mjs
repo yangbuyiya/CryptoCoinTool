@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path';
 import {withDesktop,until} from './session.mjs';
 
 
-const exe=resolve('src-tauri/target/debug/tick-chart-qa.exe');
+const exe=resolve(process.argv[2] || 'src-tauri/target/debug/tick-chart-qa.exe');
 const profile=await mkdtemp(join(tmpdir(),'tick-chart-'));
 const settings=join(profile,'settings.json');
 const config={version:2,watchlist:['BTC','ETH','SHIB'].map(base=>({exchange:'binance',base,symbol:base+'USDT',quote:'USDT'})),
@@ -30,6 +30,11 @@ for(const restart of [false,true]) await withDesktop(exe,profile,env,async app=>
   if(!restart){
     const prefs=await state();
     assert.ok(prefs.strokes && prefs.centers && !prefs.segments);
+    await app.evaluate("document.querySelector('#chart-indicators').focus()");
+    for(const type of ['keyDown','keyUp'])await app.command('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:type==='keyDown'?'\r':''});
+    await until(()=>app.evaluate("!!document.querySelector('[data-indicator=zone]')"),'键盘打开指标');
+    for(const type of ['keyDown','keyUp'])await app.command('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    assert.equal(await app.evaluate("document.activeElement.id"),'chart-indicators');
     for(let i=0;i<6;i++)await app.click('#chart-out');
     assert.ok(await app.evaluate("!!document.querySelector('[data-structure=strokes]')"));
     assert.ok(await app.evaluate("!!document.querySelector('[data-center]')"));

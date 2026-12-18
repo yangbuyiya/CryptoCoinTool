@@ -4,6 +4,7 @@ import {createPlot} from './chart-plot.mjs';
 import {alertDraft} from './trend-view.mjs';
 import {intervals,shiftTime} from './interval.mjs';
 import {spotSource} from './exchange.mjs';
+import {allowedLayers,createMarketStores,layerAvailability,marketPicker,updateMarketPicker} from './chart/market.mjs';
 
 const panel=document.querySelector('#chart-content');
 const native=window.__TAURI__;
@@ -14,6 +15,7 @@ const visible=()=>Boolean(selected && !panel.hidden && !document.hidden && !mini
 const css=document.createElement('link');
 css.rel='stylesheet';css.href='chart.css';document.head.append(css);
 const $=id=>document.getElementById('chart-'+id);
+const market=marketPicker($('market-slot'));
 const status=panel.querySelector('[role=status]'), retry=$('retry');
 const plot=createPlot($('plot'),(tag,view)=>{
   if(!visible() || !tag.action || view.state!=='ready' || selected.symbol!==view.symbol)return;
@@ -54,24 +56,32 @@ document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.ope
 const dialog=panel.closest('dialog');
 let normal,restorePosition;
 function focus(enabled){
-  if(enabled)normal={symbol:selected.symbol,interval:$('interval').value,position:plot.position()};
+  if(enabled)normal={symbol:selected.symbol,source:market.value,interval:$('interval').value,position:plot.position()};
   $('focus').textContent=enabled?'还原':'专注';
   window.tickViews.chartFocus(dialog,enabled);
   if(!enabled && normal){
     const snapshot=normal;normal=null;
     restorePosition=snapshot;
     $('interval').value=snapshot.interval;
+    market.value=snapshot.source;
     if(selected.symbol!==snapshot.symbol && [...$('pair').options].some(o=>o.value===snapshot.symbol)){
       $('pair').value=snapshot.symbol;$('pair').dispatchEvent(new Event('change'));
-    }else if(latest?.interval!==snapshot.interval)sync();
+    }else if(latest?.interval!==snapshot.interval||latest.source!==snapshot.source)sync();
     else {plot.restore(snapshot.position);restorePosition=null;}
   }
 }
 $('focus').onclick=()=>focus(!normal);
-dialog.addEventListener('cancel',e=>{
+function dismissChartLayer(e){
+  if(panel.hidden||!dialog.hasAttribute('data-active'))return;
   if(menu.open){
     e.preventDefault();menu.open=false;menu.firstChild.focus();
-  }else if(normal){e.preventDefault();focus(false);}
+  }else if(plot.dismiss()){e.preventDefault();}
+  else if(normal){e.preventDefault();focus(false);}
+}
+dialog.addEventListener('cancel',dismissChartLayer);
+// A second consecutive dialog cancel may be non-cancelable in WebView2.
+dialog.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.defaultPrevented)dismissChartLayer(e);
 });
 function clearFocus(){
   normal=restorePosition=null;dialog.removeAttribute('data-focus');$('focus').textContent='专注';
@@ -82,14 +92,14 @@ const direction=side=>({long:'偏多',short:'偏空',neutral:'方向待明'})[si
 let latest;
 let rulesEpoch=0;
 async function refreshAlerts(){
-  if(!visible())return;
+  if(!visible()||market.value!=='spot')return;
   const id=++rulesEpoch,symbol=selected.symbol;
   const rows=await native.core.invoke('list_rules',{symbol});
-  if(id===rulesEpoch && visible() && selected.symbol===symbol)plot.rules(rows);
+  if(id===rulesEpoch && visible() && selected.symbol===symbol&&market.value==='spot')plot.rules(rows);
 }
 window.addEventListener('chart-rules-changed',refreshAlerts);
 function redraw(){
-  if (visible() && latest) plot.draw(latest,layers,true);
+  if (visible() && latest) plot.draw(latest,allowedLayers(layers,latest),true);
 }
 new ResizeObserver(redraw).observe($('plot'));
 for(const key of ['volume','macd']){
@@ -97,9 +107,14 @@ for(const key of ['volume','macd']){
 }
 function render(view){
   const {quote,entry}=view, result=entry?.result;
-  $('source').textContent=spotSource(view);
+  const spot=view.source==='spot',changed=latest?.session!==view.session;
+  if(changed){
+    const title=updateMarketPicker(market,view);
+    $('source').textContent=spot?spotSource(view):title;
+    layerAvailability(view,menu,$('volume'),layers);
+  }
   $('price').textContent=quote?.price??'—';
-  $('change').textContent=quote?.change?.replace('-','−')??'待报价';
+  $('change').textContent=quote?.change?.replace('-','−')??(spot?'待报价':'—');
   $('change').dataset.tone=quote?.stale||!parseFloat(quote?.change)?'neutral':quote.negative?'down':'up';
   $('countdown').textContent=entry?countdown(view.now,view.interval):'—';
   status.textContent=chartStatus(view);
@@ -108,17 +123,19 @@ function render(view){
   $('empty').hidden=Boolean(entry);
   $('empty').textContent=view.state==='failed'?'暂时无法显示 K 线':'正在获取行情…';
   $('close').textContent=entry?'收盘 '+new Date(entry.closedAtMs).toISOString().slice(0,16).replace('T',' ')+' UTC':'';
-  $('direction').textContent=result?intervals[view.interval]+' '+direction(result.count>=35 && result.forecast.direction)+
+  $('direction').textContent=!spot?intervals[view.interval]+' · 永续合约':
+    result?intervals[view.interval]+' '+direction(result.count>=35 && result.forecast.direction)+
     '　'+(result.parent?intervals[result.parent]+' '+direction(result.higherDirection):'无更大周期'):'';
   latest=view;
-  plot.draw(view,layers);
-  if(entry && restorePosition?.symbol===view.symbol && restorePosition.interval===view.interval){
+  plot.draw(view,allowedLayers(layers,view),changed);
+  if(entry && restorePosition?.symbol===view.ownerSymbol && restorePosition.source===view.source && restorePosition.interval===view.interval){
     plot.restore(restorePosition.position);restorePosition=null;
   }
 }
 
 const controller=createChartController({
-  store:snapshots, visible, windowVisible,
+  store:createMarketStores({spot:snapshots,fetchHistory:args=>native.core.invoke('chart_history',args)}),
+  visible,windowVisible,
   subscribe:args=>native.core.invoke('chart_subscription',args),
   render,
 });
@@ -128,21 +145,38 @@ const events=Promise.all([
   native.event.listen('chart-kline',({payload})=>controller.receive(payload)),
   native.event.listen('trend-minimized',({payload})=>{minimized=payload;sync();}),
 ]);
+function suspend(){
+  controller.hide();plot.hide();
+}
 async function sync(){
   const id=++revision;
-  if (!selected || panel.hidden || document.hidden || minimized) return controller.hide();
+  if (!selected || panel.hidden || document.hidden || minimized) return suspend();
   await events;
   const allowed=await windowVisible();
   if (revision!==id) return;
-  if (!allowed || !visible()) return controller.hide();
-  controller.show(selected.symbol,$('interval').value);
+  if (!allowed || !visible()) return suspend();
+  controller.show(selected.symbol,$('interval').value,market.value);
+  if(market.value!=='spot')return;
   refreshAlerts();
   const rows=await native.core.invoke('quote_snapshot');
   if (id===revision) controller.quote(rows);
 }
 document.addEventListener('visibilitychange',sync);
-$('interval').onchange=()=>{controller.hide();sync();};
+$('interval').onchange=market.onchange=()=>{
+  if(!visible())return;
+  restorePosition=undefined;
+  revision++;
+  controller.show(selected.symbol,$('interval').value,market.value);
+  if(market.value==='spot')sync();
+};
 window.addEventListener('tick-quotes',e=>controller.quote(e.detail));
 window.addEventListener('online',controller.retry);
-export function open(pair){selected=pair;$('focus').disabled=false;return sync();}
-export function hide(){menu.open=false;$('focus').disabled=true;selected=undefined;revision++;controller.hide();}
+export function open(pair){
+  if(selected?.symbol!==pair.symbol&&selected)suspend();
+  selected=pair;$('focus').disabled=false;return sync();
+}
+export function hide(){
+  menu.open=false;$('focus').disabled=true;
+  if(panel.hidden||!dialog.open)market.value='spot';
+  selected=undefined;revision++;suspend();
+}

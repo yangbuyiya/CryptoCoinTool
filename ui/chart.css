@@ -1,3 +1,4 @@
+@import url("./chart/tools.css");
 #chart-content {
   display:flex; flex-direction:column; padding:0; font-size:11px;
   --chart-grid:color-mix(in srgb,var(--edge) 62%,transparent);

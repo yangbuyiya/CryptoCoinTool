@@ -5,7 +5,7 @@ import {join,resolve} from 'node:path';
 import {withDesktop,until} from './session.mjs';
 import {windows} from './trend-check.mjs';
 
-const exe=resolve('src-tauri/target/debug/tick-chart-qa.exe');
+const exe=resolve(process.argv[2] || 'src-tauri/target/debug/tick-chart-qa.exe');
 const profile=await mkdtemp(join(tmpdir(),'tick-chart-'));
 const settings=join(profile,'settings.json');
 const config={version:2,watchlist:['BTC','ETH','SHIB'].map(base=>({exchange:'binance',base,symbol:base+'USDT',quote:'USDT'})),

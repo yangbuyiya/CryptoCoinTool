@@ -5,6 +5,7 @@ import {shiftTime} from './interval.mjs';
 import {groupRules,alertLabels} from './chart-alerts.mjs';
 import {chartWindow,zoomAt} from './chart-viewport.mjs';
 import {levelsFor,createLabels} from './chart-levels.mjs';
+import {createStudio} from './chart/studio.mjs';
 
 const ns='http://www.w3.org/2000/svg';
 const tone=b=>b.close>b.open?'up':b.close<b.open?'down':'muted';
@@ -29,16 +30,16 @@ function label(group,x,y,value,fill='var(--muted)',anchor='start') {
 function path(group,d,stroke,attrs={}) {
   return svg(group,'path',{d,stroke,fill:'none',...attrs});
 }
-export function layout(width,height,rows,layers,reserve=0,extra=[]) {
+export function layout(width,height,rows,layers,reserve=0,prices=[]) {
   const bottom=height-22, vol=layers.volume?Math.round(bottom*.16):0, macd=layers.macd?Math.round(bottom*.23):0;
-  const main=bottom-vol-macd;
-  const low=Math.min(...rows.map(b=>b.low),...extra),high=Math.max(...rows.map(b=>b.high),...extra);
+  const extra=layers.extra?Math.round(bottom*.21):0, main=bottom-vol-macd-extra;
+  const low=Math.min(...rows.map(b=>b.low),...prices),high=Math.max(...rows.map(b=>b.high),...prices);
   const range=high-low || Math.max(Math.abs(high)*.01,1e-12);
   const axis=Math.max(82,Math.max(priceText(low).length,priceText(high).length)*6.4+16);
   const right=width-axis, step=(right-reserve-17)/Math.max(1,rows.length);
   const x=i=>pixel(9+(i+.5)*step);
   const y=p=>15+(high-p)/range*(main-30);
-  return {width,height,bottom,main,vol,macd,right,step,x,y,high,low,range,reserve};
+  return {width,height,bottom,main,vol,macd,extra,right,step,x,y,high,low,range,reserve};
 }
 
 export function createPlot(root,activate,visible) {
@@ -138,6 +139,10 @@ export function createPlot(root,activate,visible) {
   const nodes=new Map();
   let current,geom,rows=[],values=[],hover,price;
   let anchor=null,countOverride,span,series=[],options,drag;
+  let macdTitle;
+  const studio=createStudio({root,canvas,svg,label,redraw(){
+    if(current&&visible())draw(current,options,true);
+  }});
   const history=document.querySelector('#chart-back');
   const older=document.createElement('button');
   older.id='chart-older';older.hidden=true;root.append(older);
@@ -258,6 +263,7 @@ export function createPlot(root,activate,visible) {
     const {x,vol,macd,main,bottom,right}=geom;
     const i=hover==null?rows.length-1:Math.min(rows.length-1,hover);
     const b=rows[i], m=values[i];
+    studio.read(i,hover==null);
     if(hover!=null){
       path(cursor,'M'+x(i)+' 0V'+bottom+' M0 '+hoverY+'H'+right,'var(--muted)',{'stroke-dasharray':'3 3'});
       const at=Math.min(right-78,Math.max(0,x(i)-39));
@@ -272,10 +278,10 @@ export function createPlot(root,activate,visible) {
     if(b===current.bar){
       const em=document.createElement('em');em.textContent=b.closed?'待确认':'形成中';readout.append(em);
     }
-    if(vol) label(legend,10,main+13,'成交量  '+compact.format(b.volume),'var(--text)');
+    if(vol) label(legend,10,main+13,(current.source==='okxLast'?'成交量(张)  ':'成交量  ')+compact.format(b.volume),'var(--text)');
     if(macd){
-      const top=main+vol+13;
-      label(legend,10,top,'MACD 12 26 9','var(--text)');
+      const top=main+vol+geom.extra+13;
+      label(legend,10,top,macdTitle,'var(--text)');
       for(const [k,left,paint] of [['dif',104,'var(--fast)'],['dea',245,'var(--slow)'],['hist',386,'var(--muted)']]){
         label(legend,left,top,k.toUpperCase()+' '+(m?Number(m[k].toPrecision(5)):'—'),paint);
       }
@@ -296,11 +302,13 @@ export function createPlot(root,activate,visible) {
   canvas.onpointerleave=()=>{hover=null;read();};
   function draw(view,layers,force=false){
     options=layers;
-    if(view.symbol!==current?.symbol || view.interval!==current?.interval){
+    const switching=view.symbol!==current?.symbol || view.interval!==current?.interval || view.ownerSymbol!==current?.ownerSymbol;
+    if(switching){
+      studio.hide();
       pager.reset();
       hover=drag=anchor=null; countOverride=manual=undefined;
     }
-    const changed=force || view.entry!==current?.entry || view.bar!==current?.bar || view.symbol!==current?.symbol ||
+    const changed=force || switching || view.entry!==current?.entry || view.bar!==current?.bar ||
       view.state!==current?.state || view.quote?.stale!==current?.quote?.stale;
     const refreshPrice=price!==view.quote;
     price=view.quote;
@@ -321,18 +329,25 @@ export function createPlot(root,activate,visible) {
     older.title=page?.error??'';
     root.dataset.buffer=String(all.length);
     rows=series.slice(span.start,span.end);
-    values=analysis?.macd.slice(span.start,span.end)??[];
+    const display=studio.prepare({view,layers,bars:all,span,history:anchor!==null});
+    values=display.values??analysis?.macd.slice(span.start,span.end)??[];
+    macdTitle=display.macdTitle;
     canvas.setAttribute('visibility',rows.length?'visible':'hidden');
     const tags=plan(view);
-    if(!rows.length){geom=null;labels([]);drawAlerts([]);read();return;}
+    if(!rows.length){geom=null;studio.paint(null,[]);labels([]);drawAlerts([]);read();return;}
     const groups=options.alerts && anchor===null?groupRules(view.symbol,rules):[];
     const reserve=tags.length?Math.max(168,...tags.map(t=>(t.range?.map(priceText).join(' – ')??'').length*6.3+38)):0;
-    geom=layout(root.clientWidth,root.clientHeight,rows,layers,reserve,
-      [...groups.map(g=>g.price),...tags.flatMap(t=>[t.price,...(t.range??[])])]);
+    geom=layout(root.clientWidth,root.clientHeight,rows,{...layers,extra:display.extra},reserve,
+      [...display.limits,...groups.map(g=>g.price),...tags.flatMap(t=>[t.price,...(t.range??[])])]);
     drawAlerts(groups);
-    drawGrid();drawStructures(analysis);drawSeries();drawPrice();drawLevels(tags);drawTurns(analysis);read();
+    drawGrid();drawStructures(analysis);drawSeries();drawPrice();drawLevels(tags);drawTurns(analysis);
+    studio.paint(geom,rows);read();
   }
-  return {draw,rules:rows=>{
+  return {draw,dismiss:studio.dismiss,hide(){
+    studio.hide();
+    if(pager.state?.busy)pager.restore({...pager.state,busy:false});
+    drag=null;
+  },rules:rows=>{
     rules=rows;
     if(current && visible())draw(current,options,true);
   },position:()=>({anchor,countOverride,page:pager.state && {...pager.state,busy:false}}),restore:position=>{
