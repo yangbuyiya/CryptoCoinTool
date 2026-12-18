@@ -1,6 +1,7 @@
 pub mod alerts;
 pub mod candles;
 pub mod chart_data;
+pub mod indicators;
 pub mod interval;
 pub mod market;
 pub mod okx;

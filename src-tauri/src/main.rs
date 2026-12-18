@@ -19,6 +19,8 @@ use tokio::sync::Notify;
 mod acceptance;
 mod account;
 mod boss_hotkey;
+mod chart_files;
+mod chart_indicators;
 mod chart_stream;
 mod desktop;
 #[cfg(windows)]
@@ -544,6 +546,8 @@ fn main() {
             let account_dir = std::env::var_os("CRYPTO_COIN_TOOL_TEST_CONFIG")
                 .map(|_| settings.with_file_name("okx-account"))
                 .unwrap_or(account_dir);
+            app.manage(chart_files::Files::new(&settings));
+            app.manage(chart_indicators::Cache::default());
             let store = Store::open(settings)?;
             let demo =
                 cfg!(debug_assertions) && std::env::var_os("CRYPTO_COIN_TOOL_DEMO").is_some();
@@ -604,6 +608,8 @@ fn main() {
             list_watchlist,
             hourly_history,
             chart_history,
+            chart_files::chart_file,
+            chart_indicators::chart_calculate,
             chart_layers,
             chart_stream::chart_subscription,
             market_source,
